@@ -336,133 +336,261 @@ const Cake = ({ candlesBlown, onCandleClick }) => {
   return (
     <div className="cake-wrapper">
       <svg
-        viewBox="0 0 400 400"
+        viewBox="0 0 400 420"
         className="cake-svg"
         xmlns="http://www.w3.org/2000/svg"
       >
         <defs>
-          <linearGradient id="cake-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#7a523a"/>
-            <stop offset="50%" stopColor="#a1755a"/>
-            <stop offset="100%" stopColor="#5d3924"/>
+          {/* Cake body gradients */}
+          <linearGradient id="cake-bottom" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#c9956b"/>
+            <stop offset="35%" stopColor="#a87048"/>
+            <stop offset="70%" stopColor="#8b5635"/>
+            <stop offset="100%" stopColor="#6d3f22"/>
           </linearGradient>
-          <linearGradient id="drip-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#3d1d11"/>
-            <stop offset="50%" stopColor="#5d2f1f"/>
-            <stop offset="100%" stopColor="#2c1209"/>
+          <linearGradient id="cake-top" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#d4a07a"/>
+            <stop offset="40%" stopColor="#b87d52"/>
+            <stop offset="100%" stopColor="#7a5030"/>
           </linearGradient>
-          <linearGradient id="candle-pink" x1="0%" y1="0%" x2="100%" y2="0%">
+          <linearGradient id="cake-surface-bottom" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#d4a882"/>
+            <stop offset="100%" stopColor="#b88a62"/>
+          </linearGradient>
+          <linearGradient id="cake-surface-top" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#ddb892"/>
+            <stop offset="100%" stopColor="#c49a70"/>
+          </linearGradient>
+
+          {/* Pink frosting gradient */}
+          <linearGradient id="frosting-pink" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#f48fb1"/>
+            <stop offset="50%" stopColor="#e91e90"/>
+            <stop offset="100%" stopColor="#f06292"/>
+          </linearGradient>
+          <linearGradient id="frosting-pink-top" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#f8bbd0"/>
+            <stop offset="100%" stopColor="#f48fb1"/>
+          </linearGradient>
+
+          {/* Chocolate drip */}
+          <linearGradient id="choco-drip" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#5d2f1f"/>
+            <stop offset="100%" stopColor="#3d1508"/>
+          </linearGradient>
+
+          {/* Candle gradients */}
+          <linearGradient id="candle-body-1" x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stopColor="#ff80ab"/>
-            <stop offset="50%" stopColor="#ff4081"/>
-            <stop offset="100%" stopColor="#c51162"/>
+            <stop offset="40%" stopColor="#f06292"/>
+            <stop offset="100%" stopColor="#e91e63"/>
           </linearGradient>
-          <radialGradient id="flame" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#ffffff"/>
-            <stop offset="20%" stopColor="#ffeb3b"/>
-            <stop offset="60%" stopColor="#ff9800"/>
-            <stop offset="100%" stopColor="#f44336" stopOpacity="0"/>
+          <linearGradient id="candle-body-2" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#90caf9"/>
+            <stop offset="40%" stopColor="#42a5f5"/>
+            <stop offset="100%" stopColor="#1e88e5"/>
+          </linearGradient>
+
+          {/* Flame gradients - outer glow */}
+          <radialGradient id="flame-glow" cx="50%" cy="60%" r="50%">
+            <stop offset="0%" stopColor="#ffeb3b" stopOpacity="0.6"/>
+            <stop offset="50%" stopColor="#ff9800" stopOpacity="0.25"/>
+            <stop offset="100%" stopColor="#ff5722" stopOpacity="0"/>
           </radialGradient>
+          {/* Flame body - outer */}
+          <linearGradient id="flame-outer" x1="0.5" y1="1" x2="0.5" y2="0">
+            <stop offset="0%" stopColor="#ff6d00"/>
+            <stop offset="40%" stopColor="#ff9100"/>
+            <stop offset="70%" stopColor="#ffc107"/>
+            <stop offset="100%" stopColor="#ffeb3b"/>
+          </linearGradient>
+          {/* Flame body - inner */}
+          <linearGradient id="flame-inner" x1="0.5" y1="1" x2="0.5" y2="0">
+            <stop offset="0%" stopColor="#fff176"/>
+            <stop offset="60%" stopColor="#ffffff"/>
+            <stop offset="100%" stopColor="#fffde7"/>
+          </linearGradient>
+
+          {/* Plate gradient */}
+          <linearGradient id="plate-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#fafafa"/>
+            <stop offset="100%" stopColor="#e0e0e0"/>
+          </linearGradient>
+
+          {/* Shadow filter */}
+          <filter id="shadow-filter" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur in="SourceAlpha" stdDeviation="4"/>
+            <feOffset dx="0" dy="6" result="offsetblur"/>
+            <feFlood floodColor="rgba(0,0,0,0.35)"/>
+            <feComposite in2="offsetblur" operator="in"/>
+            <feMerge>
+              <feMergeNode/>
+              <feMergeNode in="SourceGraphic"/>
+            </feMerge>
+          </filter>
+
+          {/* Glow filter for flames */}
+          <filter id="flame-blur" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="3" result="blur"/>
+            <feMerge>
+              <feMergeNode in="blur"/>
+              <feMergeNode in="SourceGraphic"/>
+            </feMerge>
+          </filter>
         </defs>
 
-        {/* Shadow */}
-        <ellipse cx="200" cy="340" rx="140" ry="25" fill="rgba(0,0,0,0.2)"/>
+        {/* ===== PLATE ===== */}
+        <ellipse cx="200" cy="355" rx="155" ry="30" fill="url(#plate-grad)" opacity="0.15"/>
 
-        {/* BOTTOM TIER */}
-        {/* Wall */}
-        <path d="M 80 230 A 120 28 0 0 0 320 230 L 320 315 A 120 32 0 0 1 80 315 Z" fill="url(#cake-grad)"/>
-        {/* Top Surface */}
-        <ellipse cx="200" cy="230" rx="120" ry="28" fill="#8c5d43"/>
-        {/* Chocolate dripping frosting */}
-        <path d="
-          M 80 230 
-          A 120 28 0 0 0 320 230 
-          c 0 0 -5 12 -15 14
-          c -10 2 -15 -12 -25 -6
-          c -10 6 -11 25 -25 28
-          c -12 3 -16 -13 -25 -8
-          c -8 5 -12 32 -25 34
-          c -12 2 -17 -18 -25 -13
-          c -8 5 -10 17 -20 20
-          c -10 3 -15 -9 -25 -6
-          c -10 3 -15 25 -25 22
-          c -10 -3 -15 -20 -25 -15
-          c -10 5 -15 -8 -15 -8 Z" fill="url(#drip-grad)"/>
-        {/* Frosting top boundary */}
-        <ellipse cx="200" cy="230" rx="118" ry="26" fill="#3d1d11" opacity="0.6"/>
-
-        {/* TOP TIER */}
-        {/* Wall */}
-        <path d="M 120 130 A 80 18 0 0 0 280 130 L 280 195 A 80 22 0 0 1 120 195 Z" fill="url(#cake-grad)"/>
-        {/* Top Surface */}
-        <ellipse cx="200" cy="130" rx="80" ry="18" fill="#8c5d43"/>
-        {/* Chocolate dripping frosting */}
-        <path d="
-          M 120 130 
-          A 80 18 0 0 0 280 130 
-          c 0 0 -5 8 -10 10
-          c -5 2 -10 -8 -18 -4
-          c -8 4 -10 20 -18 22
-          c -8 2 -12 -12 -18 -8
-          c -6 4 -10 22 -18 24
-          c -8 2 -12 -15 -18 -10
-          c -6 5 -10 12 -18 14
-          c -8 2 -10 -5 -18 -2
-          c -8 3 -10 15 -18 10
-          c -8 -5 -6 -18 -16 -12
-          c -10 6 -10 -12 -10 -12 Z" fill="url(#drip-grad)"/>
-        <ellipse cx="200" cy="130" rx="78" ry="16" fill="#3d1d11" opacity="0.6"/>
-
-        {/* Cream Dollops */}
-        {/* Dollop 1 (Left) */}
-        <g transform="translate(142, 120)">
-          <ellipse cx="10" cy="10" rx="14" ry="7" fill="#fcf9f2"/>
-          <path d="M 3 8 C 3 2, 7 0, 10 0 C 13 0, 17 2, 17 8 C 17 11, 14 12, 10 12 C 6 12, 3 11, 3 8 Z" fill="#ffffff"/>
-          <path d="M 10 0 C 11 0, 12 3, 10 6 C 8 9, 6 11, 10 12 C 10 12, 8 10, 10 0" fill="#fcf9f2"/>
-        </g>
+        {/* ===== BOTTOM TIER ===== */}
+        {/* Side wall */}
+        <path d="M 70 235 A 130 32 0 0 0 330 235 L 330 325 A 130 36 0 0 1 70 325 Z" fill="url(#cake-bottom)" filter="url(#shadow-filter)"/>
+        {/* Bottom ellipse (base rim) */}
+        <ellipse cx="200" cy="325" rx="130" ry="36" fill="#6d3f22"/>
+        {/* Top surface */}
+        <ellipse cx="200" cy="235" rx="130" ry="32" fill="url(#cake-surface-bottom)"/>
         
-        {/* Dollop 2 (Center) */}
-        <g transform="translate(190, 126)">
-          <ellipse cx="10" cy="10" rx="14" ry="7" fill="#fcf9f2"/>
-          <path d="M 3 8 C 3 2, 7 0, 10 0 C 13 0, 17 2, 17 8 C 17 11, 14 12, 10 12 C 6 12, 3 11, 3 8 Z" fill="#ffffff"/>
-          <path d="M 10 0 C 11 0, 12 3, 10 6 C 8 9, 6 11, 10 12 C 10 12, 8 10, 10 0" fill="#fcf9f2"/>
-        </g>
-        
-        {/* Dollop 3 (Right) */}
-        <g transform="translate(236, 120)">
-          <ellipse cx="10" cy="10" rx="14" ry="7" fill="#fcf9f2"/>
-          <path d="M 3 8 C 3 2, 7 0, 10 0 C 13 0, 17 2, 17 8 C 17 11, 14 12, 10 12 C 6 12, 3 11, 3 8 Z" fill="#ffffff"/>
-          <path d="M 10 0 C 11 0, 12 3, 10 6 C 8 9, 6 11, 10 12 C 10 12, 8 10, 10 0" fill="#fcf9f2"/>
-        </g>
+        {/* Pink frosting band on bottom tier */}
+        <path d="M 70 245 A 130 32 0 0 0 330 245 L 330 260 A 130 32 0 0 1 70 260 Z" fill="url(#frosting-pink)" opacity="0.85"/>
+        {/* Frosting drips on bottom tier */}
+        <path d="M 100 260 Q 102 285 108 290 Q 114 260 118 260" fill="#e91e90" opacity="0.8"/>
+        <path d="M 145 263 Q 148 298 155 302 Q 162 263 166 263" fill="#f06292" opacity="0.75"/>
+        <path d="M 200 265 Q 203 305 210 308 Q 217 265 221 265" fill="#e91e90" opacity="0.8"/>
+        <path d="M 255 263 Q 258 292 265 296 Q 272 263 276 263" fill="#f06292" opacity="0.75"/>
+        <path d="M 295 260 Q 297 280 302 284 Q 307 260 310 260" fill="#e91e90" opacity="0.7"/>
 
-        {/* CANDLES */}
+        {/* Cream rosettes on bottom tier top rim */}
+        {[130, 160, 190, 210, 240, 270].map((x, i) => (
+          <g key={`rosette-b-${i}`} transform={`translate(${x}, ${220 + Math.sin(i * 1.2) * 8})`}>
+            <circle r="7" fill="#fff8e1" opacity="0.9"/>
+            <circle r="4" fill="#ffffff"/>
+            <circle r="1.5" fill="#ffecb3"/>
+          </g>
+        ))}
+
+        {/* ===== TOP TIER ===== */}
+        {/* Side wall */}
+        <path d="M 115 140 A 85 20 0 0 0 285 140 L 285 210 A 85 24 0 0 1 115 210 Z" fill="url(#cake-top)" filter="url(#shadow-filter)"/>
+        {/* Bottom ellipse */}
+        <ellipse cx="200" cy="210" rx="85" ry="24" fill="#7a5030"/>
+        {/* Top surface */}
+        <ellipse cx="200" cy="140" rx="85" ry="20" fill="url(#cake-surface-top)"/>
+
+        {/* Chocolate frosting on top tier */}
+        <ellipse cx="200" cy="140" rx="80" ry="17" fill="#5d2f1f" opacity="0.7"/>
+        {/* Chocolate drips on top tier */}
+        <path d="M 130 155 Q 132 175 137 180 Q 142 155 145 155" fill="url(#choco-drip)" opacity="0.9"/>
+        <path d="M 165 157 Q 167 190 173 195 Q 179 157 182 157" fill="url(#choco-drip)" opacity="0.85"/>
+        <path d="M 210 157 Q 213 185 219 190 Q 225 157 228 157" fill="url(#choco-drip)" opacity="0.9"/>
+        <path d="M 250 155 Q 252 178 257 182 Q 262 155 265 155" fill="url(#choco-drip)" opacity="0.85"/>
+
+        {/* Cream rosettes on top tier rim */}
+        {[155, 178, 200, 222, 245].map((x, i) => (
+          <g key={`rosette-t-${i}`} transform={`translate(${x}, ${132 + Math.sin(i * 1.5) * 5})`}>
+            <circle r="6" fill="#fff8e1" opacity="0.9"/>
+            <circle r="3.5" fill="#ffffff"/>
+            <circle r="1.2" fill="#ffecb3"/>
+          </g>
+        ))}
+
+        {/* Cherry on top */}
+        <circle cx="200" cy="125" r="8" fill="#d50000"/>
+        <circle cx="200" cy="125" r="7" fill="#e53935"/>
+        <ellipse cx="198" cy="122" rx="3" ry="2" fill="#ff8a80" opacity="0.7"/>
+        <path d="M 200 117 Q 203 110 208 108" stroke="#2e7d32" strokeWidth="1.5" fill="none"/>
+        <ellipse cx="208" cy="108" rx="4" ry="2.5" fill="#4caf50" opacity="0.8"/>
+
+        {/* ===== CANDLES ===== */}
         {/* Candle 1 (Left) */}
         <g className="candle-group" onClick={() => onCandleClick(0)} cursor="pointer">
-          <rect x="171" y="65" width="8" height="52" rx="2" fill="url(#candle-pink)"/>
-          {/* Diagonal white stripes */}
-          <path d="M 171 72 L 179 67 M 171 82 L 179 77 M 171 92 L 179 87 M 171 102 L 179 97 M 171 112 L 179 107" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round"/>
-          <line x1="175" y1="65" x2="175" y2="58" stroke="#424242" strokeWidth="1.5"/>
+          <rect x="168" y="70" width="10" height="58" rx="3" fill="url(#candle-body-1)"/>
+          {/* White stripes */}
+          <path d="M 168 78 L 178 73 M 168 88 L 178 83 M 168 98 L 178 93 M 168 108 L 178 103 M 168 118 L 178 113" stroke="rgba(255,255,255,0.6)" strokeWidth="2.5" strokeLinecap="round"/>
+          {/* Wick */}
+          <line x1="173" y1="70" x2="173" y2="60" stroke="#333" strokeWidth="1.8" strokeLinecap="round"/>
           
           {/* Flame 1 */}
           {!candlesBlown[0] && (
             <g className="flame-group">
-              <path d="M 175 58 Q 170 48 175 35 Q 180 48 175 58 Z" fill="url(#flame)"/>
-              <ellipse cx="175" cy="50" rx="2" ry="4" fill="#ffffff" opacity="0.8"/>
+              {/* Glow halo - pulsing */}
+              <ellipse cx="173" cy="46" rx="18" ry="24" fill="url(#flame-glow)" filter="url(#flame-blur)">
+                <animate attributeName="rx" values="16;20;14;18;16" dur="0.6s" repeatCount="indefinite"/>
+                <animate attributeName="ry" values="22;26;20;24;22" dur="0.5s" repeatCount="indefinite"/>
+                <animate attributeName="opacity" values="0.7;1;0.6;0.9;0.7" dur="0.4s" repeatCount="indefinite"/>
+              </ellipse>
+              {/* Outer flame - dancing shape */}
+              <path fill="url(#flame-outer)" opacity="0.95">
+                <animate attributeName="d" dur="0.35s" repeatCount="indefinite" values="
+                  M 173 62 C 164 50 162 38 173 22 C 184 38 182 50 173 62 Z;
+                  M 173 62 C 166 52 160 36 173 20 C 182 36 180 52 173 62 Z;
+                  M 173 62 C 163 48 164 34 173 18 C 185 34 183 48 173 62 Z;
+                  M 173 62 C 167 51 161 37 173 21 C 181 37 179 51 173 62 Z;
+                  M 173 62 C 164 50 162 38 173 22 C 184 38 182 50 173 62 Z
+                "/>
+              </path>
+              {/* Inner flame - independent morph */}
+              <path fill="url(#flame-inner)" opacity="0.9">
+                <animate attributeName="d" dur="0.28s" repeatCount="indefinite" values="
+                  M 173 60 C 168 52 167 42 173 30 C 179 42 178 52 173 60 Z;
+                  M 173 60 C 169 53 165 40 173 28 C 178 40 177 53 173 60 Z;
+                  M 173 60 C 167 50 168 38 173 26 C 180 38 179 50 173 60 Z;
+                  M 173 60 C 170 54 166 41 173 29 C 177 41 176 54 173 60 Z;
+                  M 173 60 C 168 52 167 42 173 30 C 179 42 178 52 173 60 Z
+                "/>
+              </path>
+              {/* Hot core - wobbling */}
+              <ellipse cx="173" cy="54" fill="#ffffff" opacity="0.95">
+                <animate attributeName="rx" values="2.5;3.5;2;3;2.5" dur="0.25s" repeatCount="indefinite"/>
+                <animate attributeName="ry" values="5;6;4;5.5;5" dur="0.3s" repeatCount="indefinite"/>
+                <animate attributeName="cy" values="54;52;55;53;54" dur="0.35s" repeatCount="indefinite"/>
+              </ellipse>
             </g>
           )}
         </g>
 
         {/* Candle 2 (Right) */}
         <g className="candle-group" onClick={() => onCandleClick(1)} cursor="pointer">
-          <rect x="221" y="65" width="8" height="52" rx="2" fill="url(#candle-pink)"/>
-          {/* Diagonal white stripes */}
-          <path d="M 221 72 L 229 67 M 221 82 L 229 77 M 221 92 L 229 87 M 221 102 L 229 97 M 221 112 L 229 107" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round"/>
-          <line x1="225" y1="65" x2="225" y2="58" stroke="#424242" strokeWidth="1.5"/>
+          <rect x="222" y="70" width="10" height="58" rx="3" fill="url(#candle-body-2)"/>
+          {/* White stripes */}
+          <path d="M 222 78 L 232 73 M 222 88 L 232 83 M 222 98 L 232 93 M 222 108 L 232 103 M 222 118 L 232 113" stroke="rgba(255,255,255,0.6)" strokeWidth="2.5" strokeLinecap="round"/>
+          {/* Wick */}
+          <line x1="227" y1="70" x2="227" y2="60" stroke="#333" strokeWidth="1.8" strokeLinecap="round"/>
           
           {/* Flame 2 */}
           {!candlesBlown[1] && (
-            <g className="flame-group">
-              <path d="M 225 58 Q 220 48 225 35 Q 230 48 225 58 Z" fill="url(#flame)"/>
-              <ellipse cx="225" cy="50" rx="2" ry="4" fill="#ffffff" opacity="0.8"/>
+            <g className="flame-group flame-group-2">
+              {/* Glow halo - pulsing */}
+              <ellipse cx="227" cy="46" rx="18" ry="24" fill="url(#flame-glow)" filter="url(#flame-blur)">
+                <animate attributeName="rx" values="18;14;20;16;18" dur="0.55s" repeatCount="indefinite"/>
+                <animate attributeName="ry" values="24;20;26;22;24" dur="0.45s" repeatCount="indefinite"/>
+                <animate attributeName="opacity" values="0.6;0.9;0.7;1;0.6" dur="0.38s" repeatCount="indefinite"/>
+              </ellipse>
+              {/* Outer flame - dancing shape */}
+              <path fill="url(#flame-outer)" opacity="0.95">
+                <animate attributeName="d" dur="0.32s" repeatCount="indefinite" values="
+                  M 227 62 C 218 50 216 38 227 22 C 238 38 236 50 227 62 Z;
+                  M 227 62 C 221 52 215 36 227 19 C 235 36 233 52 227 62 Z;
+                  M 227 62 C 217 48 218 34 227 20 C 239 34 237 48 227 62 Z;
+                  M 227 62 C 220 51 216 37 227 21 C 236 37 234 51 227 62 Z;
+                  M 227 62 C 218 50 216 38 227 22 C 238 38 236 50 227 62 Z
+                "/>
+              </path>
+              {/* Inner flame - independent morph */}
+              <path fill="url(#flame-inner)" opacity="0.9">
+                <animate attributeName="d" dur="0.26s" repeatCount="indefinite" values="
+                  M 227 60 C 222 52 221 42 227 30 C 233 42 232 52 227 60 Z;
+                  M 227 60 C 224 54 220 40 227 27 C 231 40 230 54 227 60 Z;
+                  M 227 60 C 221 50 222 38 227 28 C 234 38 233 50 227 60 Z;
+                  M 227 60 C 223 53 219 41 227 29 C 232 41 231 53 227 60 Z;
+                  M 227 60 C 222 52 221 42 227 30 C 233 42 232 52 227 60 Z
+                "/>
+              </path>
+              {/* Hot core - wobbling */}
+              <ellipse cx="227" cy="54" fill="#ffffff" opacity="0.95">
+                <animate attributeName="rx" values="3;2;3.5;2.5;3" dur="0.22s" repeatCount="indefinite"/>
+                <animate attributeName="ry" values="5.5;4;6;5;5.5" dur="0.28s" repeatCount="indefinite"/>
+                <animate attributeName="cy" values="53;55;52;54;53" dur="0.32s" repeatCount="indefinite"/>
+              </ellipse>
             </g>
           )}
         </g>
@@ -484,45 +612,63 @@ function App() {
   const [theme, setTheme] = useState('red'); // 'red' | 'blue' | 'pink' | 'purple'
 
   const [giftOpen, setGiftOpen] = useState(false);
+  const [isOpening, setIsOpening] = useState(false);
   const [candlesBlown, setCandlesBlown] = useState([false, false]);
-  const [soundOn, setSoundOn] = useState(true);
   const [confettiBurst, setConfettiBurst] = useState(0);
   const [toast, setToast] = useState('');
   const [smokePuffs, setSmokePuffs] = useState([]);
   const [mouseRot, setMouseRot] = useState({ x: -15, y: 45 });
 
+  // Theme short codes
+  const themeMap = { r: 'red', b: 'blue', k: 'pink', p: 'purple' };
+  const themeToCode = { red: 'r', blue: 'b', pink: 'k', purple: 'p' };
+
   // Read URL parameters on mount
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const paramTo = params.get('to');
-    const paramFrom = params.get('from');
-    const paramMsg = params.get('msg');
-    const paramTheme = params.get('theme');
-
     let hasParams = false;
-    if (paramTo) { setTo(paramTo); hasParams = true; }
-    if (paramFrom) { setFrom(paramFrom); hasParams = true; }
-    if (paramMsg) { setMsg(paramMsg); hasParams = true; }
-    if (paramTheme) { setTheme(paramTheme); hasParams = true; }
+
+    // New compact format: #d=BASE64(to|from|msg|themeCode)
+    const hash = window.location.hash;
+    if (hash.startsWith('#d=')) {
+      try {
+        const raw = atob(hash.slice(3));
+        const decoded = new TextDecoder().decode(Uint8Array.from(raw, c => c.charCodeAt(0)));
+        const parts = decoded.split('|');
+        if (parts.length >= 3) {
+          setTo(parts[0]);
+          setFrom(parts[1]);
+          setMsg(parts.slice(2, -1).join('|')); // handle msg containing pipes
+          const tc = parts[parts.length - 1];
+          if (themeMap[tc]) setTheme(themeMap[tc]);
+          hasParams = true;
+        }
+      } catch (e) { /* ignore decode errors */ }
+    }
+
+    // Backward compat: old query param format
+    if (!hasParams) {
+      const params = new URLSearchParams(window.location.search);
+      const paramTo = params.get('to');
+      const paramFrom = params.get('from');
+      const paramMsg = params.get('msg');
+      const paramTheme = params.get('theme');
+
+      if (paramTo) { setTo(paramTo); hasParams = true; }
+      if (paramFrom) { setFrom(paramFrom); hasParams = true; }
+      if (paramMsg) { setMsg(paramMsg); hasParams = true; }
+      if (paramTheme) { setTheme(paramTheme); hasParams = true; }
+    }
 
     if (hasParams) {
       setPage('card');
     }
   }, []);
 
-  // Update sound engine target state
-  useEffect(() => {
-    if (giftOpen && soundOn) {
-      audioEngine.startMelody();
-    } else {
-      audioEngine.stopMelody();
-    }
-    return () => audioEngine.stopMelody();
-  }, [giftOpen, soundOn]);
+
 
   // Handle gift box 3D hover tilt
   const handleMouseMove = (e) => {
-    if (giftOpen) return;
+    if (giftOpen || isOpening) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left - rect.width / 2;
     const y = e.clientY - rect.top - rect.height / 2;
@@ -538,10 +684,15 @@ function App() {
 
   // Open gift box trigger
   const handleOpenGift = () => {
-    if (giftOpen) return;
-    setGiftOpen(true);
+    if (giftOpen || isOpening) return;
+    setIsOpening(true);
     setConfettiBurst(prev => prev + 1);
     audioEngine.playPop();
+    
+    setTimeout(() => {
+      setGiftOpen(true);
+      setIsOpening(false);
+    }, 1200);
   };
 
   // Blow candle toggle
@@ -579,16 +730,41 @@ function App() {
     }
   };
 
-  const handleShare = () => {
+  const handleShare = async () => {
     const baseUrl = window.location.origin + window.location.pathname;
-    const shareUrl = `${baseUrl}?to=${encodeURIComponent(to)}&from=${encodeURIComponent(from)}&msg=${encodeURIComponent(msg)}&theme=${theme}`;
+    // Pack data: to|from|msg|themeCode
+    const payload = `${to}|${from}|${msg}|${themeToCode[theme] || 'r'}`;
+    const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(payload)));
+    const longUrl = `${baseUrl}#d=${encoded}`;
     
+    setToast('⏳ Membuat link pendek...');
+
+    let shortUrl = longUrl; // fallback
+    try {
+      // Try is.gd shortener
+      const res = await fetch(`https://is.gd/create.php?format=json&url=${encodeURIComponent(longUrl)}`);
+      const data = await res.json();
+      if (data.shorturl) {
+        shortUrl = data.shorturl;
+      }
+    } catch {
+      try {
+        // Fallback: tinyurl
+        const res = await fetch(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(longUrl)}`);
+        const text = await res.text();
+        if (text.startsWith('http')) {
+          shortUrl = text.trim();
+        }
+      } catch {
+        // Use full link as last resort
+      }
+    }
+
     // Clipboard copy
-    navigator.clipboard.writeText(shareUrl).then(() => {
+    navigator.clipboard.writeText(shortUrl).then(() => {
       setToast('Link kado berhasil disalin! 🔗 Kirim ke orang terdekatmu.');
       setTimeout(() => setToast(''), 4000);
     }).catch(() => {
-      // Fallback
       setToast('Gagal menyalin link secara otomatis.');
       setTimeout(() => setToast(''), 3000);
     });
@@ -600,9 +776,7 @@ function App() {
     setMouseRot({ x: -15, y: 45 });
   };
 
-  const toggleSound = () => {
-    setSoundOn(prev => !prev);
-  };
+
 
   const getThemeClass = () => {
     return `theme-${theme}`;
@@ -613,20 +787,7 @@ function App() {
       {/* Background stars & colorful ambient falling particles */}
       <ConfettiCanvas active={giftOpen} triggerBurst={confettiBurst} />
 
-      {/* Audio Engine controller toggle */}
-      {giftOpen && (
-        <button className={`music-toggle ${soundOn ? 'playing' : ''}`} onClick={toggleSound}>
-          {soundOn ? (
-            <>
-              <span>🔊 Musik: ON</span>
-            </>
-          ) : (
-            <>
-              <span>🔇 Musik: OFF</span>
-            </>
-          )}
-        </button>
-      )}
+
 
       {toast && <div className="toast">{toast}</div>}
 
@@ -696,7 +857,7 @@ function App() {
                 onMouseLeave={handleMouseLeave}
               >
                 <div 
-                  className={`gift-box-wrapper closed`}
+                  className={`gift-box-wrapper ${isOpening ? 'open' : 'closed'}`}
                   style={{ transform: `rotateX(${mouseRot.x}deg) rotateY(${mouseRot.y}deg)` }}
                   onClick={handleOpenGift}
                 >
@@ -817,12 +978,8 @@ function App() {
             </div>
           )}
 
-          {/* Controls to share, reset, or edit the greeting */}
+          {/* Controls to share or reset the greeting */}
           <div className="scene-actions">
-            <button className="btn-secondary" onClick={() => setPage('setup')}>
-              ✏️ {giftOpen ? 'Edit Pesan' : 'Kembali & Edit'}
-            </button>
-            
             {giftOpen && (
               <button className="btn-secondary" onClick={handleReset}>
                 🔄 Tutup Kado Lagi
