@@ -609,7 +609,7 @@ function App() {
   const [msg, setMsg] = useState(
     'Selamat ulang tahun! 🎂 Penambahan usia adalah berkah, semoga hari-harimu selalu diiringi kebahagiaan, kesehatan yang prima, kelancaran rezeki, serta terkabulnya rencana indahmu. Semoga kado dan kue ini bisa membuat harimu makin spesial! 🎉✨'
   );
-  const [theme, setTheme] = useState('red'); // 'red' | 'blue' | 'pink' | 'purple'
+  const [boxColor, setBoxColor] = useState('#d32f2f'); // Hex color picker state
 
   const [giftOpen, setGiftOpen] = useState(false);
   const [isOpening, setIsOpening] = useState(false);
@@ -618,10 +618,6 @@ function App() {
   const [toast, setToast] = useState('');
   const [smokePuffs, setSmokePuffs] = useState([]);
   const [mouseRot, setMouseRot] = useState({ x: -15, y: 45 });
-
-  // Theme short codes
-  const themeMap = { r: 'red', b: 'blue', k: 'pink', p: 'purple' };
-  const themeToCode = { red: 'r', blue: 'b', pink: 'k', purple: 'p' };
 
   // Read URL parameters on mount
   useEffect(() => {
@@ -638,8 +634,13 @@ function App() {
           setTo(parts[0]);
           setFrom(parts[1]);
           setMsg(parts.slice(2, -1).join('|')); // handle msg containing pipes
-          const tc = parts[parts.length - 1];
-          if (themeMap[tc]) setTheme(themeMap[tc]);
+          let tc = parts[parts.length - 1];
+          if (tc === 'r' || tc === 'red') tc = '#d32f2f';
+          if (tc === 'b' || tc === 'blue') tc = '#1976d2';
+          if (tc === 'k' || tc === 'pink') tc = '#e91e63';
+          if (tc === 'p' || tc === 'purple') tc = '#7b1fa2';
+          if (!tc.startsWith('#')) tc = '#d32f2f';
+          setBoxColor(tc);
           hasParams = true;
         }
       } catch (e) { /* ignore decode errors */ }
@@ -656,7 +657,15 @@ function App() {
       if (paramTo) { setTo(paramTo); hasParams = true; }
       if (paramFrom) { setFrom(paramFrom); hasParams = true; }
       if (paramMsg) { setMsg(paramMsg); hasParams = true; }
-      if (paramTheme) { setTheme(paramTheme); hasParams = true; }
+      if (paramTheme) {
+        let tc = paramTheme;
+        if (tc === 'red') tc = '#d32f2f';
+        if (tc === 'blue') tc = '#1976d2';
+        if (tc === 'pink') tc = '#e91e63';
+        if (tc === 'purple') tc = '#7b1fa2';
+        setBoxColor(tc);
+        hasParams = true;
+      }
     }
 
     if (hasParams) {
@@ -732,8 +741,8 @@ function App() {
 
   const handleShare = async () => {
     const baseUrl = window.location.origin + window.location.pathname;
-    // Pack data: to|from|msg|themeCode
-    const payload = `${to}|${from}|${msg}|${themeToCode[theme] || 'r'}`;
+    // Pack data: to|from|msg|boxColor
+    const payload = `${to}|${from}|${msg}|${boxColor}`;
     const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(payload)));
     const longUrl = `${baseUrl}#d=${encoded}`;
     
@@ -778,12 +787,8 @@ function App() {
 
 
 
-  const getThemeClass = () => {
-    return `theme-${theme}`;
-  };
-
   return (
-    <div className={`app-container ${getThemeClass()}`}>
+    <div className={`app-container`} style={{ '--box-color': boxColor }}>
       {/* Background stars & colorful ambient falling particles */}
       <ConfettiCanvas active={giftOpen} triggerBurst={confettiBurst} />
 
@@ -793,7 +798,7 @@ function App() {
 
       {/* Screen 1: SETUP CUSTOMIZATION */}
       {page === 'setup' && (
-        <div className="config-panel">
+        <div className="config-panel w-[92%] md:w-full p-5 md:p-[30px]">
           <h2>Siapkan Kado Spesial 🎁</h2>
           
           <div className="form-group">
@@ -827,14 +832,14 @@ function App() {
 
           <div className="form-group">
             <label>Warna Kotak Kado:</label>
-            <div className="theme-selector">
-              {['red', 'blue', 'pink', 'purple'].map((t) => (
-                <button
-                  key={t}
-                  className={`theme-btn ${t} ${theme === t ? 'active' : ''}`}
-                  onClick={() => setTheme(t)}
-                />
-              ))}
+            <div className="flex items-center gap-4">
+              <input 
+                type="color" 
+                value={boxColor} 
+                onChange={(e) => setBoxColor(e.target.value)}
+                className="w-12 h-12 p-1 rounded cursor-pointer bg-transparent border border-white/20 hover:border-[#ffd700] transition-colors"
+              />
+              <span className="text-white/80 text-sm">Pilih warna sesukamu</span>
             </div>
           </div>
 
@@ -918,7 +923,7 @@ function App() {
                   </div>
                 </div>
               </div>
-              <div className="hint-text">
+              <div className="hint-text text-base md:text-[20px] px-5 md:px-0">
                 🎁 Klik Kotak Kado untuk Membuka! ✨
               </div>
             </div>
@@ -926,10 +931,10 @@ function App() {
 
           {/* Open State Revealed Contents */}
           {giftOpen && (
-            <div className="revealed-content">
+            <div className="revealed-content flex-col md:flex-row gap-[30px] md:gap-[50px] -mt-[10px] md:-mt-[30px]">
               
               {/* Double-Tier Chocolate Cake */}
-              <div className="cake-container">
+              <div className="cake-container max-w-[250px] md:max-w-[320px]">
                 <Cake 
                   candlesBlown={candlesBlown} 
                   onCandleClick={handleCandleClick} 
@@ -957,8 +962,8 @@ function App() {
               </div>
 
               {/* Greeting Card parchment layout */}
-              <div className="card-container">
-                <div className={`greeting-card ${candlesBlown[0] && candlesBlown[1] ? 'expanded' : ''}`}>
+              <div className="card-container max-w-full md:max-w-[420px]">
+                <div className={`greeting-card p-5 md:p-[30px] border-[6px] md:border-[8px] ${candlesBlown[0] && candlesBlown[1] ? 'expanded' : ''}`}>
                   {/* Decorative corners */}
                   <div className="card-corner corner-tl" />
                   <div className="card-corner corner-tr" />
@@ -966,9 +971,9 @@ function App() {
                   <div className="card-corner corner-br" />
 
                   <div className="card-header">Happy Birthday</div>
-                  <div className="card-to">Dear {to},</div>
-                  <div className="card-body">{msg}</div>
-                  <div className="card-from">
+                  <div className="card-to text-[32px] md:text-[38px]">Dear {to},</div>
+                  <div className="card-body text-[22px] md:text-[26px]">{msg}</div>
+                  <div className="card-from text-[28px] md:text-[32px]">
                     <span>Penuh kasih sayang,</span>
                     {from}
                   </div>
@@ -979,14 +984,14 @@ function App() {
           )}
 
           {/* Controls to share or reset the greeting */}
-          <div className="scene-actions">
+          <div className="scene-actions flex-col md:flex-row w-full px-5 md:px-0 gap-2.5 md:gap-[15px]">
             {giftOpen && (
-              <button className="btn-secondary" onClick={handleReset}>
+              <button className="btn-secondary w-full md:w-auto" onClick={handleReset}>
                 🔄 Tutup Kado Lagi
               </button>
             )}
 
-            <button className="btn-accent" onClick={handleShare}>
+            <button className="btn-accent w-full md:w-auto" onClick={handleShare}>
               🔗 Salin Link & Bagikan Card
             </button>
           </div>

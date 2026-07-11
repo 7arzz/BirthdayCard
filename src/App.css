@@ -258,7 +258,8 @@
   position: absolute;
   width: 160px;
   height: 160px;
-  background: var(--red-gradient);
+  background-color: var(--box-color, #d32f2f);
+  background-image: linear-gradient(135deg, rgba(255,255,255,0.2) 0%, transparent 40%, rgba(0,0,0,0.4) 80%, rgba(0,0,0,0.6) 100%);
   border: 1.5px solid rgba(0,0,0,0.15);
   box-shadow: inset 0 0 25px rgba(0,0,0,0.25);
   transition: all 1.2s cubic-bezier(0.19, 1, 0.22, 1);
@@ -275,16 +276,7 @@
   pointer-events: none;
 }
 
-/* Theme color modifications */
-.theme-blue .box-face {
-  background: linear-gradient(135deg, #2196f3 0%, #1976d2 40%, #0d47a1 80%, #082d68 100%);
-}
-.theme-pink .box-face {
-  background: linear-gradient(135deg, #f48fb1 0%, #ec407a 40%, #ad1457 80%, #7d0839 100%);
-}
-.theme-purple .box-face {
-  background: linear-gradient(135deg, #ba68c8 0%, #7b1fa2 40%, #4a148c 80%, #2f085c 100%);
-}
+/* Removed static theme colors for box-face */
 
 .face-front  { transform: rotateY(0deg) translateZ(80px); }
 .face-back   { transform: rotateY(180deg) translateZ(80px); }
@@ -349,20 +341,13 @@
 /* Lid Faces */
 .lid-face {
   position: absolute;
-  background: var(--red-gradient);
+  background-color: var(--box-color, #d32f2f);
+  background-image: linear-gradient(135deg, rgba(255,255,255,0.2) 0%, transparent 40%, rgba(0,0,0,0.4) 80%, rgba(0,0,0,0.6) 100%);
   border: 1px solid rgba(0,0,0,0.15);
   box-shadow: inset 0 0 10px rgba(0,0,0,0.2);
 }
 
-.theme-blue .lid-face {
-  background: linear-gradient(135deg, #2196f3 0%, #1976d2 40%, #0d47a1 80%, #082d68 100%);
-}
-.theme-pink .lid-face {
-  background: linear-gradient(135deg, #f48fb1 0%, #ec407a 40%, #ad1457 80%, #7d0839 100%);
-}
-.theme-purple .lid-face {
-  background: linear-gradient(135deg, #ba68c8 0%, #7b1fa2 40%, #4a148c 80%, #2f085c 100%);
-}
+/* Removed static theme colors for lid-face */
 
 .face-lid-top {
   width: 168px;
@@ -753,49 +738,3 @@
   box-shadow: 0 6px 20px rgba(255, 215, 0, 0.5);
 }
 
-/* MEDIA QUERIES FOR SMART RESPONSIVENESS */
-@media (max-width: 768px) {
-  .revealed-content {
-    flex-direction: column;
-    gap: 30px;
-    margin-top: -10px;
-  }
-  
-  .cake-container {
-    max-width: 250px;
-  }
-  
-  .card-container {
-    max-width: 100%;
-  }
-  
-  .greeting-card {
-    padding: 20px;
-    border-width: 6px;
-  }
-  
-  .card-to { font-size: 32px; }
-  .card-body { font-size: 22px; }
-  .card-from { font-size: 28px; }
-  
-  .scene-actions {
-    flex-direction: column;
-    width: 100%;
-    padding: 0 20px;
-    gap: 10px;
-  }
-  
-  .btn-secondary, .btn-accent {
-    width: 100%;
-  }
-  
-  .hint-text {
-    font-size: 16px;
-    padding: 0 20px;
-  }
-  
-  .config-panel {
-    padding: 20px;
-    width: 92%;
-  }
-}
