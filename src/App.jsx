@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
-import './App.css'
+import { useState, useEffect, useRef, useCallback } from 'react';
+import './App.css';
 
 // ==========================================
 // 1. WEB AUDIO API SYNTHESIZER
@@ -7,9 +7,13 @@ import './App.css'
 class BirthdayAudioEngine {
   constructor() {
     this.ctx = null;
+    this.musicGain = null;
+    this.sfxGain = null;
     this.melodyTimeout = null;
     this.isPlaying = false;
-    this.tempo = 140; // BPM
+    this.tempo = 145; // BPM
+    this.activeOscs = [];
+
     // Notes list for "Happy Birthday"
     this.notesList = [
       { note: 'C4', dur: 0.75 },
@@ -49,69 +53,90 @@ class BirthdayAudioEngine {
 
   init() {
     if (!this.ctx) {
-      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        this.ctx = new AudioCtx();
+        this.musicGain = this.ctx.createGain();
+        this.musicGain.connect(this.ctx.destination);
+        this.sfxGain = this.ctx.createGain();
+        this.sfxGain.connect(this.ctx.destination);
+      }
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
   }
 
-  playNote(freq, startTime, duration) {
-    if (!this.ctx) return;
+  playMelodyNote(freq, duration) {
+    if (!this.ctx || !this.musicGain || !this.isPlaying) return;
     
-    // Play dual oscillator chime (triangle wave + soft sine)
-    const osc1 = this.ctx.createOscillator();
-    const osc2 = this.ctx.createOscillator();
-    const gainNode = this.ctx.createGain();
-    const filter = this.ctx.createBiquadFilter();
+    try {
+      const now = this.ctx.currentTime;
+      const osc1 = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      const noteGain = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
 
-    osc1.type = 'triangle';
-    osc1.frequency.setValueAtTime(freq, startTime);
-    
-    osc2.type = 'sine';
-    osc2.frequency.setValueAtTime(freq * 2, startTime);
+      // Music box bell tone (triangle + soft bell overtone)
+      osc1.type = 'triangle';
+      osc1.frequency.setValueAtTime(freq, now);
 
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(1200, startTime);
-    filter.frequency.exponentialRampToValueAtTime(150, startTime + duration);
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(freq * 2, now);
 
-    // Audio envelope
-    gainNode.gain.setValueAtTime(0, startTime);
-    gainNode.gain.linearRampToValueAtTime(0.12, startTime + 0.05); // Attack
-    gainNode.gain.exponentialRampToValueAtTime(0.001, startTime + duration - 0.02); // Decay/Release
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1800, now);
+      filter.frequency.exponentialRampToValueAtTime(280, now + duration);
 
-    osc1.connect(filter);
-    osc2.connect(filter);
-    filter.connect(gainNode);
-    gainNode.connect(this.ctx.destination);
+      noteGain.gain.setValueAtTime(0, now);
+      noteGain.gain.linearRampToValueAtTime(0.18, now + 0.03);
+      noteGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
-    osc1.start(startTime);
-    osc2.start(startTime);
-    osc1.stop(startTime + duration);
-    osc2.stop(startTime + duration);
+      osc1.connect(filter);
+      osc2.connect(filter);
+      filter.connect(noteGain);
+      noteGain.connect(this.musicGain);
+
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + duration);
+      osc2.stop(now + duration);
+
+      this.activeOscs.push(osc1, osc2);
+      const cleanup = () => {
+        this.activeOscs = this.activeOscs.filter(o => o !== osc1 && o !== osc2);
+      };
+      osc1.onended = cleanup;
+      osc2.onended = cleanup;
+    } catch {
+      // Audio safety
+    }
   }
 
   startMelody() {
     this.init();
     if (this.isPlaying) return;
     this.isPlaying = true;
-    
-    const playLoop = () => {
-      if (!this.isPlaying) return;
-      let time = this.ctx.currentTime + 0.05;
-      
-      this.notesList.forEach(item => {
-        const freq = this.frequencies[item.note];
-        const duration = item.dur * (60 / this.tempo);
-        this.playNote(freq, time, duration);
-        time += duration;
-      });
 
-      const totalDuration = this.notesList.reduce((acc, item) => acc + item.dur * (60 / this.tempo), 0);
-      this.melodyTimeout = setTimeout(playLoop, totalDuration * 1000);
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.musicGain.gain.setValueAtTime(1, this.ctx.currentTime);
+    }
+
+    let noteIndex = 0;
+    const playNext = () => {
+      if (!this.isPlaying || !this.ctx) return;
+      const item = this.notesList[noteIndex];
+      const freq = this.frequencies[item.note];
+      const duration = item.dur * (60 / this.tempo);
+
+      this.playMelodyNote(freq, duration);
+
+      noteIndex = (noteIndex + 1) % this.notesList.length;
+      this.melodyTimeout = setTimeout(playNext, duration * 1000);
     };
 
-    playLoop();
+    playNext();
   }
 
   stopMelody() {
@@ -120,144 +145,202 @@ class BirthdayAudioEngine {
       clearTimeout(this.melodyTimeout);
       this.melodyTimeout = null;
     }
+
+    if (this.ctx && this.musicGain) {
+      try {
+        this.musicGain.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.musicGain.gain.setValueAtTime(0, this.ctx.currentTime);
+      } catch {}
+    }
+
+    this.activeOscs.forEach(osc => {
+      try {
+        osc.stop();
+        osc.disconnect();
+      } catch {}
+    });
+    this.activeOscs = [];
   }
 
   playPop() {
     this.init();
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(140, now);
-    osc.frequency.exponentialRampToValueAtTime(700, now + 0.12);
-    
-    gain.gain.setValueAtTime(0.18, now);
-    gain.gain.linearRampToValueAtTime(0.001, now + 0.15);
-    
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    
-    osc.start(now);
-    osc.stop(now + 0.15);
-  }
-
-  playBlow() {
-    this.init();
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    
-    const bufferSize = this.ctx.sampleRate * 0.2; // 0.2 seconds whoosh noise
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-    
-    const noiseSource = this.ctx.createBufferSource();
-    noiseSource.buffer = buffer;
-    
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(350, now);
-    filter.frequency.exponentialRampToValueAtTime(120, now + 0.2);
-    filter.Q.setValueAtTime(1.5, now);
-    
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.2, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-    
-    noiseSource.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    
-    noiseSource.start(now);
-    noiseSource.stop(now + 0.25);
-  }
-
-  playCheer() {
-    this.init();
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    
-    // Sparkle chord/arpeggio
-    const sparkles = [523.25, 659.25, 783.99, 1046.50];
-    sparkles.forEach((freq, idx) => {
-      const startTime = now + idx * 0.07;
+    if (!this.ctx || !this.sfxGain) return;
+    try {
+      const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, startTime);
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(800, now + 0.12);
       
-      gain.gain.setValueAtTime(0, startTime);
-      gain.gain.linearRampToValueAtTime(0.08, startTime + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.4);
+      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.linearRampToValueAtTime(0.001, now + 0.15);
       
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.sfxGain);
       
-      osc.start(startTime);
-      osc.stop(startTime + 0.4);
-    });
+      osc.start(now);
+      osc.stop(now + 0.15);
+    } catch {}
+  }
+
+  playBlow() {
+    this.init();
+    if (!this.ctx || !this.sfxGain) return;
+    try {
+      const now = this.ctx.currentTime;
+      const bufferSize = Math.floor(this.ctx.sampleRate * 0.22);
+      const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      
+      const noiseSource = this.ctx.createBufferSource();
+      noiseSource.buffer = buffer;
+      
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(400, now);
+      filter.frequency.exponentialRampToValueAtTime(100, now + 0.22);
+      filter.Q.setValueAtTime(1.8, now);
+      
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.25, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      
+      noiseSource.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxGain);
+      
+      noiseSource.start(now);
+      noiseSource.stop(now + 0.25);
+    } catch {}
+  }
+
+  playCheer() {
+    this.init();
+    if (!this.ctx || !this.sfxGain) return;
+    try {
+      const now = this.ctx.currentTime;
+      const sparkles = [523.25, 659.25, 783.99, 1046.50, 1318.51];
+      sparkles.forEach((freq, idx) => {
+        const startTime = now + idx * 0.08;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, startTime);
+        
+        gain.gain.setValueAtTime(0, startTime);
+        gain.gain.linearRampToValueAtTime(0.12, startTime + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.45);
+        
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        
+        osc.start(startTime);
+        osc.stop(startTime + 0.45);
+      });
+    } catch {}
+  }
+
+  playChime() {
+    this.init();
+    if (!this.ctx || !this.sfxGain) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.exponentialRampToValueAtTime(1760, now + 0.15);
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    } catch {}
   }
 }
 
 const audioEngine = new BirthdayAudioEngine();
 
 // ==========================================
-// 2. CANVAS CONFETTI COMPONENT
+// 2. CANVAS CONFETTI COMPONENT (3D FLUTTER)
 // ==========================================
+const CONFETTI_PALETTE = [
+  '#ffd86b', '#fff3b0', '#ff6b9d', '#ff8fab',
+  '#c084fc', '#67e8f9', '#fb7185', '#fbbf24', '#34d399'
+];
+
 class ConfettiParticle {
   constructor(x, y, isBurst = false) {
     this.x = x;
     this.y = y;
-    this.color = `hsl(${Math.random() * 360}, ${85 + Math.random() * 15}%, ${60 + Math.random() * 15}%)`;
-    this.size = Math.random() * 8 + 5;
-    this.shape = Math.random() > 0.4 ? 'circle' : 'rect';
-    
+    this.color = CONFETTI_PALETTE[Math.floor(Math.random() * CONFETTI_PALETTE.length)];
+    this.size = Math.random() * 8 + 5.5;
+    const roll = Math.random();
+    this.shape = roll < 0.38 ? 'circle' : roll < 0.78 ? 'ribbon' : 'diamond';
+
     if (isBurst) {
       const angle = Math.random() * Math.PI * 2;
-      const speed = Math.random() * 7 + 4;
+      const speed = Math.random() * 9.5 + 3.5;
       this.vx = Math.cos(angle) * speed;
-      this.vy = Math.sin(angle) * speed - 1.5; // Slight upward push
+      this.vy = Math.sin(angle) * speed - 3.2;
     } else {
-      // Gentle falling
-      this.vx = Math.random() * 1.2 - 0.6;
-      this.vy = Math.random() * 1.5 + 0.6;
+      this.vx = Math.random() * 1.4 - 0.7;
+      this.vy = Math.random() * 1.5 + 0.75;
     }
-    
-    this.gravity = 0.12;
+
+    this.gravity = isBurst ? 0.14 : 0.03;
+    this.drag = isBurst ? 0.985 : 0.998;
     this.rotation = Math.random() * 360;
-    this.rotationSpeed = Math.random() * 3 - 1.5;
+    this.rotationSpeed = Math.random() * 5 - 2.5;
+    this.flip = Math.random() * Math.PI * 2;
+    this.flipSpeed = Math.random() * 0.14 + 0.05;
+    this.swayOffset = Math.random() * Math.PI * 2;
     this.opacity = 1;
-    this.fadeSpeed = isBurst ? 0.007 + Math.random() * 0.005 : 0;
+    this.fadeSpeed = isBurst ? 0.005 + Math.random() * 0.005 : 0;
   }
-  
+
   update() {
-    this.x += this.vx;
+    this.vx *= this.drag;
+    this.x += this.vx + Math.sin(this.flip * 0.5 + this.swayOffset) * 0.35;
     this.y += this.vy;
-    this.vy += this.gravity;
+    this.vy = Math.min(this.vy + this.gravity, 4.2);
     this.rotation += this.rotationSpeed;
+    this.flip += this.flipSpeed;
     if (this.fadeSpeed > 0) {
       this.opacity -= this.fadeSpeed;
     }
   }
-  
+
   draw(ctx) {
     ctx.save();
-    ctx.globalAlpha = this.opacity;
+    ctx.globalAlpha = Math.max(0, this.opacity);
     ctx.translate(this.x, this.y);
     ctx.rotate((this.rotation * Math.PI) / 180);
+    ctx.scale(1, Math.max(0.22, Math.abs(Math.cos(this.flip))));
     ctx.fillStyle = this.color;
-    
+
     if (this.shape === 'circle') {
       ctx.beginPath();
-      ctx.arc(0, 0, this.size / 2, 0, Math.PI * 2);
+      ctx.arc(0, 0, this.size * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (this.shape === 'diamond') {
+      ctx.beginPath();
+      const s = this.size * 0.55;
+      ctx.moveTo(0, -s);
+      ctx.lineTo(s * 0.7, 0);
+      ctx.lineTo(0, s);
+      ctx.lineTo(-s * 0.7, 0);
+      ctx.closePath();
       ctx.fill();
     } else {
-      ctx.fillRect(-this.size / 2, -this.size / 2, this.size, this.size);
+      ctx.fillRect(-this.size * 0.6, -this.size * 0.32, this.size * 1.2, this.size * 0.64);
     }
     ctx.restore();
   }
@@ -288,9 +371,8 @@ const ConfettiCanvas = ({ active, triggerBurst }) => {
     const animate = () => {
       ctx.clearRect(0, 0, width, height);
 
-      // Filter active particles
       particlesRef.current = particlesRef.current.filter(
-        p => p.opacity > 0 && p.y < height + 20 && p.x > -20 && p.x < width + 20
+        p => p.opacity > 0 && p.y < height + 30 && p.x > -30 && p.x < width + 30
       );
 
       particlesRef.current.forEach(p => {
@@ -298,8 +380,7 @@ const ConfettiCanvas = ({ active, triggerBurst }) => {
         p.draw(ctx);
       });
 
-      // Spawn normal ambient particles
-      if (active && Math.random() < 0.06) {
+      if (active && Math.random() < 0.08) {
         particlesRef.current.push(new ConfettiParticle(Math.random() * width, -10, false));
       }
 
@@ -314,316 +395,528 @@ const ConfettiCanvas = ({ active, triggerBurst }) => {
     };
   }, [active]);
 
-  // Burst trigger listener
   useEffect(() => {
     if (triggerBurst > 0) {
       const centerX = window.innerWidth / 2;
-      const centerY = window.innerHeight / 2 - 50;
-      // Spawn burst particles
-      for (let i = 0; i < 90; i++) {
+      const centerY = window.innerHeight / 2 - 40;
+      for (let i = 0; i < 110; i++) {
         particlesRef.current.push(new ConfettiParticle(centerX, centerY, true));
       }
     }
   }, [triggerBurst]);
 
-  return <canvas ref={canvasRef} className="confetti-canvas" style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 100 }} />;
+  return (
+    <canvas 
+      ref={canvasRef} 
+      className="confetti-canvas" 
+      style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 120 }} 
+    />
+  );
 };
 
 // ==========================================
-// 3. SVG DOUBLE-TIER CHOCOLATE CAKE
+// 3. PURE CSS + JS 2-TIER CHOCOLATE CAKE
 // ==========================================
-const Cake = ({ candlesBlown, onCandleClick }) => {
+const TOP_TIER_DRIPS = [
+  { x: 0, w: 24, h: 36, radius: '12px 0 14px 18px' },
+  { x: 32, w: 26, h: 50, radius: '0 0 13px 13px' },
+  { x: 68, w: 22, h: 42, radius: '0 0 11px 11px' },
+  { x: 100, w: 32, h: 64, radius: '0 0 16px 16px' },
+  { x: 144, w: 18, h: 38, radius: '0 0 9px 9px' },
+  { x: 170, w: 22, h: 44, radius: '0 12px 18px 12px' }
+];
+const TOP_VALLEY_TOPS = [15, 19, 19, 17, 15];
+
+const BOTTOM_TIER_DRIPS = [
+  { x: 0, w: 34, h: 48, radius: '16px 0 18px 22px' },
+  { x: 44, w: 22, h: 46, radius: '0 0 11px 11px' },
+  { x: 76, w: 46, h: 80, radius: '0 0 23px 23px' },
+  { x: 138, w: 22, h: 52, radius: '0 0 11px 11px' },
+  { x: 170, w: 32, h: 68, radius: '0 0 16px 16px' },
+  { x: 216, w: 34, h: 72, radius: '0 0 17px 17px' },
+  { x: 260, w: 24, h: 50, radius: '0 16px 20px 14px' }
+];
+const BOTTOM_VALLEY_TOPS = [26, 28, 32, 32, 28, 24];
+
+const TOP_GLOSS_SPOTS = [
+  { left: 5, top: 38, w: 6, h: 15, rot: -16 },
+  { left: 37, top: 61, w: 9, h: 5, rot: 34 },
+  { left: 77, top: 56, w: 8, h: 4.5, rot: -28 },
+  { left: 113, top: 73, w: 14, h: 6, rot: -38 },
+  { left: 180, top: 44, w: 6, h: 17, rot: 14 }
+];
+
+const BOTTOM_GLOSS_SPOTS = [
+  { left: 6, top: 55, w: 7, h: 22, rot: -12 },
+  { left: 84, top: 99, w: 15, h: 6.5, rot: 38 },
+  { left: 184, top: 95, w: 13, h: 5.5, rot: -32 },
+  { left: 232, top: 98, w: 13, h: 6, rot: -34 },
+  { left: 270, top: 72, w: 6.5, h: 14, rot: 12 }
+];
+
+const CREAM_SWIRLS = [
+  { left: 23, top: 10, scale: 0.94 },
+  { left: 81, top: 16, scale: 1 },
+  { left: 139, top: 9, scale: 0.96 }
+];
+
+const CANDLE_CONFIG = [
+  { left: 61, top: 23, tilt: 3.5 },
+  { left: 115, top: 22, tilt: 1 }
+];
+
+function computeDripValleys(drips, valleyTops) {
+  const valleys = [];
+  for (let i = 0; i < drips.length - 1; i++) {
+    const d1 = drips[i];
+    const d2 = drips[i + 1];
+    const gapLeft = d1.x + d1.w;
+    const gapWidth = d2.x - gapLeft;
+    const r = gapWidth / 2;
+    const archTop = valleyTops[i];
+    valleys.push({
+      left: gapLeft - 1,
+      width: gapWidth + 2,
+      archTop,
+      radius: r
+    });
+  }
+  return valleys;
+}
+
+const TOP_VALLEYS = computeDripValleys(TOP_TIER_DRIPS, TOP_VALLEY_TOPS);
+const BOTTOM_VALLEYS = computeDripValleys(BOTTOM_TIER_DRIPS, BOTTOM_VALLEY_TOPS);
+
+const Cake = ({ candlesBlown, onCandleClick, smokePuffs = [] }) => {
+  const stageRef = useRef(null);
+  const lastPointerXRef = useRef(null);
+  const windAccumRef = useRef(0);
+  const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
+  const [flameWind, setFlameWind] = useState(0);
+  const [bouncing, setBouncing] = useState(false);
+  const [embers, setEmbers] = useState([]);
+
+  // Smooth decay for wind effect on candle flames
+  useEffect(() => {
+    if (Math.abs(flameWind) < 0.2) return;
+    const timer = requestAnimationFrame(() => {
+      setFlameWind(prev => prev * 0.88);
+    });
+    return () => cancelAnimationFrame(timer);
+  }, [flameWind]);
+
+  const spawnEmbers = useCallback((candleIdx) => {
+    const baseLeft = candleIdx === 0 ? 41 : 58;
+    const batch = Array.from({ length: 6 }, (_, i) => ({
+      id: `${Date.now()}-${candleIdx}-${i}-${Math.random()}`,
+      left: `${baseLeft + (Math.random() * 4 - 2)}%`,
+      top: '10%',
+      dx: `${(Math.random() - 0.5) * 34}px`,
+      dy: `${-18 - Math.random() * 28}px`
+    }));
+    setEmbers(prev => [...prev, ...batch]);
+    setTimeout(() => {
+      setEmbers(prev => prev.filter(item => !batch.some(b => b.id === item.id)));
+    }, 700);
+  }, []);
+
+  const triggerCandleBlow = useCallback((idx) => {
+    if (candlesBlown[idx]) return;
+    spawnEmbers(idx);
+    onCandleClick(idx);
+  }, [candlesBlown, onCandleClick, spawnEmbers]);
+
+  // JS interactive tilt + cursor "blow/fan" wind physics across flames
+  const handleStagePointerMove = (e) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+    const nx = (clientX - rect.left) / rect.width - 0.5;
+    const ny = (clientY - rect.top) / rect.height - 0.5;
+    setTilt({ rx: -ny * 8, ry: nx * 10 });
+
+    const relY = (clientY - rect.top) / rect.height;
+    if (lastPointerXRef.current !== null && relY < 0.34) {
+      const vx = clientX - lastPointerXRef.current;
+      const clampedWind = Math.max(-26, Math.min(26, vx * 1.35));
+      setFlameWind(clampedWind);
+
+      if (Math.abs(vx) > 14) {
+        windAccumRef.current += Math.abs(vx);
+        if (windAccumRef.current > 120) {
+          windAccumRef.current = 0;
+          const relX = (clientX - rect.left) / rect.width;
+          if (relX < 0.5 && !candlesBlown[0]) triggerCandleBlow(0);
+          else if (relX >= 0.5 && !candlesBlown[1]) triggerCandleBlow(1);
+        }
+      }
+    }
+    lastPointerXRef.current = clientX;
+  };
+
+  const handleStagePointerLeave = () => {
+    lastPointerXRef.current = null;
+    windAccumRef.current = 0;
+    setTilt({ rx: 0, ry: 0 });
+  };
+
+  const handleCakeBodyClick = () => {
+    setBouncing(false);
+    requestAnimationFrame(() => setBouncing(true));
+    audioEngine.playPop();
+  };
+
   return (
-    <div className="cake-wrapper">
-      <svg
-        viewBox="0 0 400 420"
-        className="cake-svg"
-        xmlns="http://www.w3.org/2000/svg"
+    <div
+      ref={stageRef}
+      className="cake-wrapper"
+      onMouseMove={handleStagePointerMove}
+      onTouchMove={handleStagePointerMove}
+      onMouseLeave={handleStagePointerLeave}
+      onTouchEnd={handleStagePointerLeave}
+    >
+      <div
+        className={`css-cake-stage ${bouncing ? 'cake-jelly-bounce' : ''}`}
+        onAnimationEnd={() => setBouncing(false)}
+        style={{
+          '--cake-rx': `${tilt.rx}deg`,
+          '--cake-ry': `${tilt.ry}deg`,
+          '--flame-wind': `${flameWind}deg`
+        }}
       >
-        <defs>
-          {/* Cake body gradients */}
-          <linearGradient id="cake-bottom" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#c9956b"/>
-            <stop offset="35%" stopColor="#a87048"/>
-            <stop offset="70%" stopColor="#8b5635"/>
-            <stop offset="100%" stopColor="#6d3f22"/>
-          </linearGradient>
-          <linearGradient id="cake-top" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#d4a07a"/>
-            <stop offset="40%" stopColor="#b87d52"/>
-            <stop offset="100%" stopColor="#7a5030"/>
-          </linearGradient>
-          <linearGradient id="cake-surface-bottom" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#d4a882"/>
-            <stop offset="100%" stopColor="#b88a62"/>
-          </linearGradient>
-          <linearGradient id="cake-surface-top" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#ddb892"/>
-            <stop offset="100%" stopColor="#c49a70"/>
-          </linearGradient>
-
-          {/* Pink frosting gradient */}
-          <linearGradient id="frosting-pink" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#f48fb1"/>
-            <stop offset="50%" stopColor="#e91e90"/>
-            <stop offset="100%" stopColor="#f06292"/>
-          </linearGradient>
-          <linearGradient id="frosting-pink-top" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#f8bbd0"/>
-            <stop offset="100%" stopColor="#f48fb1"/>
-          </linearGradient>
-
-          {/* Chocolate drip */}
-          <linearGradient id="choco-drip" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#5d2f1f"/>
-            <stop offset="100%" stopColor="#3d1508"/>
-          </linearGradient>
-
-          {/* Candle gradients */}
-          <linearGradient id="candle-body-1" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#ff80ab"/>
-            <stop offset="40%" stopColor="#f06292"/>
-            <stop offset="100%" stopColor="#e91e63"/>
-          </linearGradient>
-          <linearGradient id="candle-body-2" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#90caf9"/>
-            <stop offset="40%" stopColor="#42a5f5"/>
-            <stop offset="100%" stopColor="#1e88e5"/>
-          </linearGradient>
-
-          {/* Flame gradients - outer glow */}
-          <radialGradient id="flame-glow" cx="50%" cy="60%" r="50%">
-            <stop offset="0%" stopColor="#ffeb3b" stopOpacity="0.6"/>
-            <stop offset="50%" stopColor="#ff9800" stopOpacity="0.25"/>
-            <stop offset="100%" stopColor="#ff5722" stopOpacity="0"/>
-          </radialGradient>
-          {/* Flame body - outer */}
-          <linearGradient id="flame-outer" x1="0.5" y1="1" x2="0.5" y2="0">
-            <stop offset="0%" stopColor="#ff6d00"/>
-            <stop offset="40%" stopColor="#ff9100"/>
-            <stop offset="70%" stopColor="#ffc107"/>
-            <stop offset="100%" stopColor="#ffeb3b"/>
-          </linearGradient>
-          {/* Flame body - inner */}
-          <linearGradient id="flame-inner" x1="0.5" y1="1" x2="0.5" y2="0">
-            <stop offset="0%" stopColor="#fff176"/>
-            <stop offset="60%" stopColor="#ffffff"/>
-            <stop offset="100%" stopColor="#fffde7"/>
-          </linearGradient>
-
-          {/* Plate gradient */}
-          <linearGradient id="plate-grad" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#fafafa"/>
-            <stop offset="100%" stopColor="#e0e0e0"/>
-          </linearGradient>
-
-          {/* Shadow filter */}
-          <filter id="shadow-filter" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur in="SourceAlpha" stdDeviation="4"/>
-            <feOffset dx="0" dy="6" result="offsetblur"/>
-            <feFlood floodColor="rgba(0,0,0,0.35)"/>
-            <feComposite in2="offsetblur" operator="in"/>
-            <feMerge>
-              <feMergeNode/>
-              <feMergeNode in="SourceGraphic"/>
-            </feMerge>
-          </filter>
-
-          {/* Glow filter for flames */}
-          <filter id="flame-blur" x="-50%" y="-50%" width="200%" height="200%">
-            <feGaussianBlur stdDeviation="3" result="blur"/>
-            <feMerge>
-              <feMergeNode in="blur"/>
-              <feMergeNode in="SourceGraphic"/>
-            </feMerge>
-          </filter>
-        </defs>
-
-        {/* ===== PLATE ===== */}
-        <ellipse cx="200" cy="355" rx="155" ry="30" fill="url(#plate-grad)" opacity="0.15"/>
+        {/* Soft ground contact shadow */}
+        <div className="css-cake-ground-shadow" />
 
         {/* ===== BOTTOM TIER ===== */}
-        {/* Side wall */}
-        <path d="M 70 235 A 130 32 0 0 0 330 235 L 330 325 A 130 36 0 0 1 70 325 Z" fill="url(#cake-bottom)" filter="url(#shadow-filter)"/>
-        {/* Bottom ellipse (base rim) */}
-        <ellipse cx="200" cy="325" rx="130" ry="36" fill="#6d3f22"/>
-        {/* Top surface */}
-        <ellipse cx="200" cy="235" rx="130" ry="32" fill="url(#cake-surface-bottom)"/>
-        
-        {/* Pink frosting band on bottom tier */}
-        <path d="M 70 245 A 130 32 0 0 0 330 245 L 330 260 A 130 32 0 0 1 70 260 Z" fill="url(#frosting-pink)" opacity="0.85"/>
-        {/* Frosting drips on bottom tier */}
-        <path d="M 100 260 Q 102 285 108 290 Q 114 260 118 260" fill="#e91e90" opacity="0.8"/>
-        <path d="M 145 263 Q 148 298 155 302 Q 162 263 166 263" fill="#f06292" opacity="0.75"/>
-        <path d="M 200 265 Q 203 305 210 308 Q 217 265 221 265" fill="#e91e90" opacity="0.8"/>
-        <path d="M 255 263 Q 258 292 265 296 Q 272 263 276 263" fill="#f06292" opacity="0.75"/>
-        <path d="M 295 260 Q 297 280 302 284 Q 307 260 310 260" fill="#e91e90" opacity="0.7"/>
+        <div className="cake-tier-bottom" onClick={handleCakeBodyClick}>
+          {/* Cocoa Sponge Cylinder */}
+          <div className="bottom-sponge">
+            <div className="sponge-light-body bottom-light-body" />
+            {/* Cel-shaded drip cast shadow on sponge */}
+            <div className="drip-cast-shadow bottom-drip-shadow">
+              <div className="shadow-collar bottom-shadow-collar" />
+              {BOTTOM_TIER_DRIPS.map((d, i) => (
+                <div
+                  key={`bs-drip-${i}`}
+                  className="glaze-drip-piece shadow-piece"
+                  style={{
+                    left: `${d.x}px`,
+                    width: `${d.w}px`,
+                    height: `${d.h}px`,
+                    borderRadius: d.radius
+                  }}
+                />
+              ))}
+            </div>
+          </div>
 
-        {/* Cream rosettes on bottom tier top rim */}
-        {[130, 160, 190, 210, 240, 270].map((x, i) => (
-          <g key={`rosette-b-${i}`} transform={`translate(${x}, ${220 + Math.sin(i * 1.2) * 8})`}>
-            <circle r="7" fill="#fff8e1" opacity="0.9"/>
-            <circle r="4" fill="#ffffff"/>
-            <circle r="1.5" fill="#ffecb3"/>
-          </g>
-        ))}
+          {/* Dark Chocolate Frosting & Seamless Wavy Drips */}
+          <div className="tier-glaze bottom-glaze">
+            <div className="glaze-top-ellipse bottom-glaze-top" />
+            <div className="glaze-collar bottom-glaze-collar" />
+
+            {BOTTOM_TIER_DRIPS.map((d, i) => (
+              <div
+                key={`b-drip-${i}`}
+                className="glaze-drip-piece"
+                style={{
+                  left: `${d.x}px`,
+                  top: '42px',
+                  width: `${d.w}px`,
+                  height: `${d.h}px`,
+                  borderRadius: d.radius
+                }}
+              />
+            ))}
+
+            {BOTTOM_VALLEYS.map((v, i) => (
+              <div
+                key={`b-val-${i}`}
+                className="glaze-valley-piece"
+                style={{
+                  left: `${v.left}px`,
+                  top: '41px',
+                  width: `${v.width}px`,
+                  height: `${v.archTop + v.radius + 1}px`,
+                  background: `
+                    linear-gradient(#492e1d, #492e1d) 0 0 / 100% ${v.archTop + 1}px no-repeat,
+                    radial-gradient(circle ${v.radius}px at 50% 100%, transparent 96%, #492e1d 100%) 0 ${v.archTop}px / 100% ${v.radius + 1}px no-repeat
+                  `
+                }}
+              />
+            ))}
+
+            {/* Rim & Drip Cream Gloss Highlights */}
+            <div className="rim-highlight bottom-rim-left" />
+            <div className="rim-highlight-dash bottom-rim-mid" />
+            <div className="rim-highlight bottom-rim-right" />
+
+            {BOTTOM_GLOSS_SPOTS.map((g, i) => (
+              <span
+                key={`b-gloss-${i}`}
+                className="drip-gloss-spot"
+                style={{
+                  left: `${g.left}px`,
+                  top: `${g.top}px`,
+                  width: `${g.w}px`,
+                  height: `${g.h}px`,
+                  transform: `rotate(${g.rot}deg)`
+                }}
+              />
+            ))}
+          </div>
+        </div>
 
         {/* ===== TOP TIER ===== */}
-        {/* Side wall */}
-        <path d="M 115 140 A 85 20 0 0 0 285 140 L 285 210 A 85 24 0 0 1 115 210 Z" fill="url(#cake-top)" filter="url(#shadow-filter)"/>
-        {/* Bottom ellipse */}
-        <ellipse cx="200" cy="210" rx="85" ry="24" fill="#7a5030"/>
-        {/* Top surface */}
-        <ellipse cx="200" cy="140" rx="85" ry="20" fill="url(#cake-surface-top)"/>
+        <div className="cake-tier-top" onClick={handleCakeBodyClick}>
+          {/* Contact shadow on bottom tier */}
+          <div className="top-tier-base-shadow" />
 
-        {/* Chocolate frosting on top tier */}
-        <ellipse cx="200" cy="140" rx="80" ry="17" fill="#5d2f1f" opacity="0.7"/>
-        {/* Chocolate drips on top tier */}
-        <path d="M 130 155 Q 132 175 137 180 Q 142 155 145 155" fill="url(#choco-drip)" opacity="0.9"/>
-        <path d="M 165 157 Q 167 190 173 195 Q 179 157 182 157" fill="url(#choco-drip)" opacity="0.85"/>
-        <path d="M 210 157 Q 213 185 219 190 Q 225 157 228 157" fill="url(#choco-drip)" opacity="0.9"/>
-        <path d="M 250 155 Q 252 178 257 182 Q 262 155 265 155" fill="url(#choco-drip)" opacity="0.85"/>
+          {/* Cocoa Sponge Cylinder */}
+          <div className="top-sponge">
+            <div className="sponge-light-body top-light-body" />
+            <div className="drip-cast-shadow top-drip-shadow">
+              <div className="shadow-collar top-shadow-collar" />
+              {TOP_TIER_DRIPS.map((d, i) => (
+                <div
+                  key={`ts-drip-${i}`}
+                  className="glaze-drip-piece shadow-piece"
+                  style={{
+                    left: `${d.x}px`,
+                    width: `${d.w}px`,
+                    height: `${d.h}px`,
+                    borderRadius: d.radius
+                  }}
+                />
+              ))}
+            </div>
+          </div>
 
-        {/* Cream rosettes on top tier rim */}
-        {[155, 178, 200, 222, 245].map((x, i) => (
-          <g key={`rosette-t-${i}`} transform={`translate(${x}, ${132 + Math.sin(i * 1.5) * 5})`}>
-            <circle r="6" fill="#fff8e1" opacity="0.9"/>
-            <circle r="3.5" fill="#ffffff"/>
-            <circle r="1.2" fill="#ffecb3"/>
-          </g>
+          {/* Dark Chocolate Frosting & Seamless Wavy Drips */}
+          <div className="tier-glaze top-glaze">
+            <div className="glaze-top-ellipse top-glaze-top" />
+            <div className="glaze-collar top-glaze-collar" />
+
+            {TOP_TIER_DRIPS.map((d, i) => (
+              <div
+                key={`t-drip-${i}`}
+                className="glaze-drip-piece"
+                style={{
+                  left: `${d.x}px`,
+                  top: '27px',
+                  width: `${d.w}px`,
+                  height: `${d.h}px`,
+                  borderRadius: d.radius
+                }}
+              />
+            ))}
+
+            {TOP_VALLEYS.map((v, i) => (
+              <div
+                key={`t-val-${i}`}
+                className="glaze-valley-piece"
+                style={{
+                  left: `${v.left}px`,
+                  top: '26px',
+                  width: `${v.width}px`,
+                  height: `${v.archTop + v.radius + 1}px`,
+                  background: `
+                    linear-gradient(#492e1d, #492e1d) 0 0 / 100% ${v.archTop + 1}px no-repeat,
+                    radial-gradient(circle ${v.radius}px at 50% 100%, transparent 96%, #492e1d 100%) 0 ${v.archTop}px / 100% ${v.radius + 1}px no-repeat
+                  `
+                }}
+              />
+            ))}
+
+            {/* Rim & Drip Cream Gloss Highlights */}
+            <div className="rim-highlight top-rim-left" />
+            <div className="rim-highlight top-rim-right" />
+
+            {TOP_GLOSS_SPOTS.map((g, i) => (
+              <span
+                key={`t-gloss-${i}`}
+                className="drip-gloss-spot"
+                style={{
+                  left: `${g.left}px`,
+                  top: `${g.top}px`,
+                  width: `${g.w}px`,
+                  height: `${g.h}px`,
+                  transform: `rotate(${g.rot}deg)`
+                }}
+              />
+            ))}
+          </div>
+
+          {/* 3 Piped Whipped Cream Swirls */}
+          {CREAM_SWIRLS.map((swirl, idx) => (
+            <div
+              key={`swirl-${idx}`}
+              className="cream-swirl"
+              style={{
+                left: `${swirl.left}px`,
+                top: `${swirl.top}px`,
+                transform: `scale(${swirl.scale})`
+              }}
+            >
+              <span className="cream-peak" />
+              <span className="cream-lobe cream-lobe-left" />
+              <span className="cream-lobe cream-lobe-right" />
+              <span className="cream-lobe cream-lobe-center" />
+              <span className="cream-ridge cream-ridge-1" />
+              <span className="cream-ridge cream-ridge-2" />
+            </div>
+          ))}
+
+          {/* 2 Interactive Pink Diagonal-Striped Candles */}
+          {CANDLE_CONFIG.map((c, idx) => (
+            <div
+              key={`candle-${idx}`}
+              className={`css-candle ${candlesBlown[idx] ? 'is-blown' : 'is-lit'}`}
+              style={{
+                left: `${c.left}px`,
+                top: `${c.top}px`,
+                '--candle-tilt': `${c.tilt}deg`
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerCandleBlow(idx);
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  triggerCandleBlow(idx);
+                }
+              }}
+              aria-label={`Lilin ulang tahun ${idx + 1}`}
+            >
+              {/* Base shadow on chocolate */}
+              <span className="candle-base-shadow" />
+
+              {/* Striped wax body */}
+              <div className="candle-wax-body">
+                <span className="candle-wax-top" />
+              </div>
+
+              {/* Wick */}
+              <span className="candle-wick">
+                {candlesBlown[idx] && <span className="wick-ember-dot" />}
+              </span>
+
+              {/* Pure CSS Dual-Tone Illustrated Flame */}
+              {!candlesBlown[idx] && (
+                <div className={`css-flame css-flame-${idx}`}>
+                  <span className="css-flame-glow" />
+                  <span className="css-flame-outer">
+                    <span className="css-flame-inner" />
+                  </span>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Smoke puffs anchored directly in cake stage coordinates */}
+        {smokePuffs.map(puff => (
+          <div
+            key={puff.id}
+            className="smoke-puff"
+            style={{ left: puff.x, top: puff.y }}
+          />
         ))}
 
-        {/* Cherry on top */}
-        <circle cx="200" cy="125" r="8" fill="#d50000"/>
-        <circle cx="200" cy="125" r="7" fill="#e53935"/>
-        <ellipse cx="198" cy="122" rx="3" ry="2" fill="#ff8a80" opacity="0.7"/>
-        <path d="M 200 117 Q 203 110 208 108" stroke="#2e7d32" strokeWidth="1.5" fill="none"/>
-        <ellipse cx="208" cy="108" rx="4" ry="2.5" fill="#4caf50" opacity="0.8"/>
-
-        {/* ===== CANDLES ===== */}
-        {/* Candle 1 (Left) */}
-        <g className="candle-group" onClick={() => onCandleClick(0)} cursor="pointer">
-          <rect x="168" y="70" width="10" height="58" rx="3" fill="url(#candle-body-1)"/>
-          {/* White stripes */}
-          <path d="M 168 78 L 178 73 M 168 88 L 178 83 M 168 98 L 178 93 M 168 108 L 178 103 M 168 118 L 178 113" stroke="rgba(255,255,255,0.6)" strokeWidth="2.5" strokeLinecap="round"/>
-          {/* Wick */}
-          <line x1="173" y1="70" x2="173" y2="60" stroke="#333" strokeWidth="1.8" strokeLinecap="round"/>
-          
-          {/* Flame 1 */}
-          {!candlesBlown[0] && (
-            <g className="flame-group">
-              {/* Glow halo - pulsing */}
-              <ellipse cx="173" cy="46" rx="18" ry="24" fill="url(#flame-glow)" filter="url(#flame-blur)">
-                <animate attributeName="rx" values="16;20;14;18;16" dur="0.6s" repeatCount="indefinite"/>
-                <animate attributeName="ry" values="22;26;20;24;22" dur="0.5s" repeatCount="indefinite"/>
-                <animate attributeName="opacity" values="0.7;1;0.6;0.9;0.7" dur="0.4s" repeatCount="indefinite"/>
-              </ellipse>
-              {/* Outer flame - dancing shape */}
-              <path fill="url(#flame-outer)" opacity="0.95">
-                <animate attributeName="d" dur="0.35s" repeatCount="indefinite" values="
-                  M 173 62 C 164 50 162 38 173 22 C 184 38 182 50 173 62 Z;
-                  M 173 62 C 166 52 160 36 173 20 C 182 36 180 52 173 62 Z;
-                  M 173 62 C 163 48 164 34 173 18 C 185 34 183 48 173 62 Z;
-                  M 173 62 C 167 51 161 37 173 21 C 181 37 179 51 173 62 Z;
-                  M 173 62 C 164 50 162 38 173 22 C 184 38 182 50 173 62 Z
-                "/>
-              </path>
-              {/* Inner flame - independent morph */}
-              <path fill="url(#flame-inner)" opacity="0.9">
-                <animate attributeName="d" dur="0.28s" repeatCount="indefinite" values="
-                  M 173 60 C 168 52 167 42 173 30 C 179 42 178 52 173 60 Z;
-                  M 173 60 C 169 53 165 40 173 28 C 178 40 177 53 173 60 Z;
-                  M 173 60 C 167 50 168 38 173 26 C 180 38 179 50 173 60 Z;
-                  M 173 60 C 170 54 166 41 173 29 C 177 41 176 54 173 60 Z;
-                  M 173 60 C 168 52 167 42 173 30 C 179 42 178 52 173 60 Z
-                "/>
-              </path>
-              {/* Hot core - wobbling */}
-              <ellipse cx="173" cy="54" fill="#ffffff" opacity="0.95">
-                <animate attributeName="rx" values="2.5;3.5;2;3;2.5" dur="0.25s" repeatCount="indefinite"/>
-                <animate attributeName="ry" values="5;6;4;5.5;5" dur="0.3s" repeatCount="indefinite"/>
-                <animate attributeName="cy" values="54;52;55;53;54" dur="0.35s" repeatCount="indefinite"/>
-              </ellipse>
-            </g>
-          )}
-        </g>
-
-        {/* Candle 2 (Right) */}
-        <g className="candle-group" onClick={() => onCandleClick(1)} cursor="pointer">
-          <rect x="222" y="70" width="10" height="58" rx="3" fill="url(#candle-body-2)"/>
-          {/* White stripes */}
-          <path d="M 222 78 L 232 73 M 222 88 L 232 83 M 222 98 L 232 93 M 222 108 L 232 103 M 222 118 L 232 113" stroke="rgba(255,255,255,0.6)" strokeWidth="2.5" strokeLinecap="round"/>
-          {/* Wick */}
-          <line x1="227" y1="70" x2="227" y2="60" stroke="#333" strokeWidth="1.8" strokeLinecap="round"/>
-          
-          {/* Flame 2 */}
-          {!candlesBlown[1] && (
-            <g className="flame-group flame-group-2">
-              {/* Glow halo - pulsing */}
-              <ellipse cx="227" cy="46" rx="18" ry="24" fill="url(#flame-glow)" filter="url(#flame-blur)">
-                <animate attributeName="rx" values="18;14;20;16;18" dur="0.55s" repeatCount="indefinite"/>
-                <animate attributeName="ry" values="24;20;26;22;24" dur="0.45s" repeatCount="indefinite"/>
-                <animate attributeName="opacity" values="0.6;0.9;0.7;1;0.6" dur="0.38s" repeatCount="indefinite"/>
-              </ellipse>
-              {/* Outer flame - dancing shape */}
-              <path fill="url(#flame-outer)" opacity="0.95">
-                <animate attributeName="d" dur="0.32s" repeatCount="indefinite" values="
-                  M 227 62 C 218 50 216 38 227 22 C 238 38 236 50 227 62 Z;
-                  M 227 62 C 221 52 215 36 227 19 C 235 36 233 52 227 62 Z;
-                  M 227 62 C 217 48 218 34 227 20 C 239 34 237 48 227 62 Z;
-                  M 227 62 C 220 51 216 37 227 21 C 236 37 234 51 227 62 Z;
-                  M 227 62 C 218 50 216 38 227 22 C 238 38 236 50 227 62 Z
-                "/>
-              </path>
-              {/* Inner flame - independent morph */}
-              <path fill="url(#flame-inner)" opacity="0.9">
-                <animate attributeName="d" dur="0.26s" repeatCount="indefinite" values="
-                  M 227 60 C 222 52 221 42 227 30 C 233 42 232 52 227 60 Z;
-                  M 227 60 C 224 54 220 40 227 27 C 231 40 230 54 227 60 Z;
-                  M 227 60 C 221 50 222 38 227 28 C 234 38 233 50 227 60 Z;
-                  M 227 60 C 223 53 219 41 227 29 C 232 41 231 53 227 60 Z;
-                  M 227 60 C 222 52 221 42 227 30 C 233 42 232 52 227 60 Z
-                "/>
-              </path>
-              {/* Hot core - wobbling */}
-              <ellipse cx="227" cy="54" fill="#ffffff" opacity="0.95">
-                <animate attributeName="rx" values="3;2;3.5;2.5;3" dur="0.22s" repeatCount="indefinite"/>
-                <animate attributeName="ry" values="5.5;4;6;5;5.5" dur="0.28s" repeatCount="indefinite"/>
-                <animate attributeName="cy" values="53;55;52;54;53" dur="0.32s" repeatCount="indefinite"/>
-              </ellipse>
-            </g>
-          )}
-        </g>
-      </svg>
+        {/* JS-spawned ember sparks when candle is blown out */}
+        {embers.map(emb => (
+          <span
+            key={emb.id}
+            className="cake-ember-spark"
+            style={{
+              left: emb.left,
+              top: emb.top,
+              '--dx': emb.dx,
+              '--dy': emb.dy
+            }}
+          />
+        ))}
+      </div>
     </div>
   );
 };
 
 // ==========================================
-// 4. MAIN APP COMPONENT
+// 4. PRESETS DATA
+// ==========================================
+const MESSAGE_PRESETS = [
+  {
+    label: '🎂 Sahabat',
+    to: 'Sahabat Terbaikku',
+    msg: 'Selamat ulang tahun sahabat terbaikku! 🎉 Terima kasih sudah selalu ada dalam suka dan duka. Semoga panjang umur, sehat selalu, rezeki melimpah ruah, dan segala impian hebatmu tercapai tahun ini! Teruslah bersinar! ✨'
+  },
+  {
+    label: '💖 Pasangan',
+    to: 'Kekasih Hatiku',
+    msg: 'Selamat ulang tahun untuk orang paling spesial di hatiku! ❤️ Semoga harimu seindah senyummu dan tahun ini membawa berjuta kebahagiaan serta berkah untuk kita berdua. Terima kasih sudah hadir dalam hidupku. Love you always! 🌹'
+  },
+  {
+    label: '🌸 Keluarga',
+    to: 'Keluarga Tercinta',
+    msg: 'Barakallah fii umrik! 🤲 Semoga senantiasa diberikan kesehatan, keberkahan umur, dimudahkan dalam segala urusan, dan selalu dalam lindungan-Nya. Selamat ulang tahun dan bahagia selalu! 🎁✨'
+  },
+  {
+    label: '✨ Singkat & Manis',
+    to: 'Teman Terbaik',
+    msg: 'Happy Birthday! 🥳 Wish you all the best, makin sukses kariernya, sehat dan bahagia selalu, serta penuh keberuntungan di setiap langkah hidupmu! Enjoy your special day! 🌟🍰'
+  }
+];
+
+const THEME_PRESETS = [
+  { color: '#d32f2f', name: 'Ruby Merah' },
+  { color: '#1976d2', name: 'Sapphire Biru' },
+  { color: '#e91e63', name: 'Rose Pink' },
+  { color: '#7b1fa2', name: 'Amethyst Ungu' },
+  { color: '#0f766e', name: 'Emerald Hijau' },
+  { color: '#b45309', name: 'Amber Gold' },
+  { color: '#262626', name: 'Obsidian Hitam' }
+];
+
+const AMBIENT_STARS = Array.from({ length: 22 }, (_, i) => ({
+  id: i,
+  left: `${(i * 19 + 7) % 96 + 2}%`,
+  top: `${(i * 29 + 11) % 92 + 4}%`,
+  size: (i % 3) + 2,
+  delay: `${(i * 0.37) % 4}s`,
+  duration: `${2.8 + (i % 4) * 0.85}s`
+}));
+
+// ==========================================
+// 5. MAIN APP COMPONENT
 // ==========================================
 function App() {
   const [page, setPage] = useState('setup'); // 'setup' | 'card'
   const [to, setTo] = useState('Sahabat Terbaik');
   const [from, setFrom] = useState('Teman Dekatmu');
   const [msg, setMsg] = useState(
-    'Selamat ulang tahun! 🎂 Penambahan usia adalah berkah, semoga hari-harimu selalu diiringi kebahagiaan, kesehatan yang prima, kelancaran rezeki, serta terkabulnya rencana indahmu. Semoga kado dan kue ini bisa membuat harimu makin spesial! 🎉✨'
+    'Selamat ulang tahun! 🎂 Penambahan usia adalah berkah, semoga hari-harimu selalu diiringi kebahagiaan, kesehatan prima, kelancaran rezeki, serta terkabulnya rencana indahmu. Semoga kado dan kue ini membuat harimu makin spesial! 🎉✨'
   );
-  const [boxColor, setBoxColor] = useState('#d32f2f'); // Hex color picker state
+  const [boxColor, setBoxColor] = useState('#d32f2f');
 
   const [giftOpen, setGiftOpen] = useState(false);
   const [isOpening, setIsOpening] = useState(false);
-  const [candlesBlown, setCandlesBlown] = useState([false, false]);
+  const [candlesBlown, setCandlesBlown] = useState([false, false]); // 2 candles
   const [confettiBurst, setConfettiBurst] = useState(0);
   const [toast, setToast] = useState('');
   const [smokePuffs, setSmokePuffs] = useState([]);
-  const [mouseRot, setMouseRot] = useState({ x: -15, y: 45 });
+  const [mouseRot, setMouseRot] = useState({ x: -12, y: 38 });
+  const [isMusicPlaying, setIsMusicPlaying] = useState(false);
+  const [userMuted, setUserMuted] = useState(false);
 
-  // Read URL parameters on mount
+  // URL parameters decoding
   useEffect(() => {
     let hasParams = false;
 
-    // New compact format: #d=BASE64(to|from|msg|themeCode)
     const hash = window.location.hash;
     if (hash.startsWith('#d=')) {
       try {
@@ -633,7 +926,7 @@ function App() {
         if (parts.length >= 3) {
           setTo(parts[0]);
           setFrom(parts[1]);
-          setMsg(parts.slice(2, -1).join('|')); // handle msg containing pipes
+          setMsg(parts.slice(2, -1).join('|'));
           let tc = parts[parts.length - 1];
           if (tc === 'r' || tc === 'red') tc = '#d32f2f';
           if (tc === 'b' || tc === 'blue') tc = '#1976d2';
@@ -643,10 +936,9 @@ function App() {
           setBoxColor(tc);
           hasParams = true;
         }
-      } catch (e) { /* ignore decode errors */ }
+      } catch {}
     }
 
-    // Backward compat: old query param format
     if (!hasParams) {
       const params = new URLSearchParams(window.location.search);
       const paramTo = params.get('to');
@@ -673,22 +965,54 @@ function App() {
     }
   }, []);
 
+  // Music toggle handler (immediate start and stop)
+  const toggleMusic = useCallback(() => {
+    if (isMusicPlaying) {
+      audioEngine.stopMelody();
+      setIsMusicPlaying(false);
+      setUserMuted(true);
+      setToast('🔇 Musik dimatikan');
+      setTimeout(() => setToast(''), 2500);
+    } else {
+      audioEngine.startMelody();
+      setIsMusicPlaying(true);
+      setUserMuted(false);
+      setToast('🎵 Musik dinyalakan');
+      setTimeout(() => setToast(''), 2500);
+    }
+  }, [isMusicPlaying]);
 
+  // Clean up audio on unmount
+  useEffect(() => {
+    return () => {
+      audioEngine.stopMelody();
+    };
+  }, []);
 
-  // Handle gift box 3D hover tilt
+  // 3D Gift Box mouse & touch tilt handler
   const handleMouseMove = (e) => {
     if (giftOpen || isOpening) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left - rect.width / 2;
     const y = e.clientY - rect.top - rect.height / 2;
-    // Map bounds to small tilting degree
-    const rotX = -15 - (y / rect.height) * 35;
-    const rotY = 45 + (x / rect.width) * 45;
+    const rotX = -12 - (y / rect.height) * 28;
+    const rotY = 38 + (x / rect.width) * 36;
     setMouseRot({ x: rotX, y: rotY });
   };
 
-  const handleMouseLeave = () => {
-    setMouseRot({ x: -15, y: 45 });
+  const handleTouchMove = (e) => {
+    if (giftOpen || isOpening || !e.touches[0]) return;
+    const touch = e.touches[0];
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = touch.clientX - rect.left - rect.width / 2;
+    const y = touch.clientY - rect.top - rect.height / 2;
+    const rotX = -12 - (y / rect.height) * 24;
+    const rotY = 38 + (x / rect.width) * 30;
+    setMouseRot({ x: rotX, y: rotY });
+  };
+
+  const handlePointerLeave = () => {
+    setMouseRot({ x: -12, y: 38 });
   };
 
   // Open gift box trigger
@@ -697,60 +1021,76 @@ function App() {
     setIsOpening(true);
     setConfettiBurst(prev => prev + 1);
     audioEngine.playPop();
+
+    // Start background music if not deliberately muted by user
+    if (!userMuted && !isMusicPlaying) {
+      audioEngine.startMelody();
+      setIsMusicPlaying(true);
+    }
     
     setTimeout(() => {
       setGiftOpen(true);
       setIsOpening(false);
-    }, 1200);
+    }, 1100);
   };
 
-  // Blow candle toggle
+  // Candle blowing handler (2 candles)
   const handleCandleClick = (index) => {
     if (candlesBlown[index]) return;
     
-    // Play blow sound
     audioEngine.playBlow();
     
-    // Add smoke particle
-    const wickX = index === 0 ? '43%' : '56%';
-    const wickY = '33%'; // Adjust to match candle height position
+    const wickCoords = [
+      { x: '135px', y: '34px' }, // Candle 0 (left) in 320x346 stage
+      { x: '189px', y: '33px' }  // Candle 1 (right) in 320x346 stage
+    ];
+
     const newPuff = {
-      id: Date.now(),
-      x: wickX,
-      y: wickY
+      id: Date.now() + Math.random(),
+      x: wickCoords[index].x,
+      y: wickCoords[index].y
     };
     setSmokePuffs(prev => [...prev, newPuff]);
-    // Clear smoke puffs later
     setTimeout(() => {
       setSmokePuffs(prev => prev.filter(p => p.id !== newPuff.id));
     }, 850);
 
-    // Update candles blown state
     const nextStates = [...candlesBlown];
     nextStates[index] = true;
     setCandlesBlown(nextStates);
 
-    // If both candles blown, trigger celebration cheer & particles!
-    if (nextStates[0] && nextStates[1]) {
+    // If both candles are blown, trigger grand celebration!
+    if (nextStates.every(Boolean)) {
       setTimeout(() => {
         audioEngine.playCheer();
         setConfettiBurst(prev => prev + 1);
-      }, 400);
+      }, 350);
     }
   };
 
-  const handleShare = async () => {
+  // Relight candles
+  const handleRelight = () => {
+    audioEngine.playChime();
+    setCandlesBlown([false, false]);
+    setToast('🔥 Lilin dinyalakan kembali!');
+    setTimeout(() => setToast(''), 2500);
+  };
+
+  // Build card share link
+  const buildShareUrl = () => {
     const baseUrl = window.location.origin + window.location.pathname;
-    // Pack data: to|from|msg|boxColor
     const payload = `${to}|${from}|${msg}|${boxColor}`;
     const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(payload)));
-    const longUrl = `${baseUrl}#d=${encoded}`;
-    
-    setToast('⏳ Membuat link pendek...');
+    return `${baseUrl}#d=${encoded}`;
+  };
 
-    let shortUrl = longUrl; // fallback
+  // Copy share link
+  const handleShare = async () => {
+    const longUrl = buildShareUrl();
+    setToast('⏳ Menyiapkan link kado...');
+
+    let shortUrl = longUrl;
     try {
-      // Try is.gd shortener
       const res = await fetch(`https://is.gd/create.php?format=json&url=${encodeURIComponent(longUrl)}`);
       const data = await res.json();
       if (data.shorturl) {
@@ -758,245 +1098,467 @@ function App() {
       }
     } catch {
       try {
-        // Fallback: tinyurl
         const res = await fetch(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(longUrl)}`);
         const text = await res.text();
         if (text.startsWith('http')) {
           shortUrl = text.trim();
         }
-      } catch {
-        // Use full link as last resort
-      }
+      } catch {}
     }
 
-    // Clipboard copy
-    navigator.clipboard.writeText(shortUrl).then(() => {
-      setToast('Link kado berhasil disalin! 🔗 Kirim ke orang terdekatmu.');
-      setTimeout(() => setToast(''), 4000);
-    }).catch(() => {
-      setToast('Gagal menyalin link secara otomatis.');
-      setTimeout(() => setToast(''), 3000);
-    });
+    try {
+      await navigator.clipboard.writeText(shortUrl);
+      audioEngine.playChime();
+      setToast('✨ Link kado berhasil disalin ke clipboard!');
+    } catch {
+      setToast('Gagal menyalin link otomatis.');
+    }
+    setTimeout(() => setToast(''), 4000);
+  };
+
+  // WhatsApp direct share
+  const handleWhatsAppShare = () => {
+    const shareUrl = buildShareUrl();
+    const text = `Halo ${to}! 🎁 Ada kado dan kartu ucapan spesial ulang tahun untukmu nih, yuk buka kadonya di sini:\n\n${shareUrl}`;
+    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+    window.open(waUrl, '_blank');
   };
 
   const handleReset = () => {
     setGiftOpen(false);
     setCandlesBlown([false, false]);
-    setMouseRot({ x: -15, y: 45 });
+    setMouseRot({ x: -12, y: 38 });
   };
 
-
+  const blownCount = candlesBlown.filter(Boolean).length;
+  const activeThemeObj = THEME_PRESETS.find(
+    t => t.color.toLowerCase() === boxColor.toLowerCase()
+  );
+  const activeThemeLabel = activeThemeObj ? activeThemeObj.name : `Kustom ${boxColor.toUpperCase()}`;
 
   return (
-    <div className={`app-container`} style={{ '--box-color': boxColor }}>
-      {/* Background stars & colorful ambient falling particles */}
+    <div className="app-container" style={{ '--box-color': boxColor }}>
+      {/* Ambient Bokeh Orbs & Starlight Background */}
+      <div className="ambient-bg">
+        <div className="bokeh-orb bokeh-1" />
+        <div className="bokeh-orb bokeh-2" />
+        <div className="bokeh-orb bokeh-3" />
+        <div className="bokeh-orb bokeh-theme" />
+        {AMBIENT_STARS.map(star => (
+          <span
+            key={star.id}
+            className="ambient-star"
+            style={{
+              left: star.left,
+              top: star.top,
+              width: `${star.size}px`,
+              height: `${star.size}px`,
+              animationDelay: star.delay,
+              animationDuration: star.duration
+            }}
+          />
+        ))}
+      </div>
+
+      {/* Confetti Particle Canvas */}
       <ConfettiCanvas active={giftOpen} triggerBurst={confettiBurst} />
 
+      {/* Top Bar with Brand Pill & Music Visualizer */}
+      <header className="top-nav">
+        <div className="brand-chip">
+          <span className="brand-dot" />
+          <span>Birthday Atelier</span>
+        </div>
 
+        <button 
+          className={`music-toggle ${isMusicPlaying ? 'playing' : 'muted'}`}
+          onClick={toggleMusic}
+          title={isMusicPlaying ? "Matikan Musik" : "Nyalakan Musik"}
+          aria-label={isMusicPlaying ? "Matikan Musik" : "Nyalakan Musik"}
+        >
+          {isMusicPlaying ? (
+            <>
+              <div className="audio-waves">
+                <span className="wave-bar" />
+                <span className="wave-bar" />
+                <span className="wave-bar" />
+                <span className="wave-bar" />
+              </div>
+              <span>Musik ON</span>
+            </>
+          ) : (
+            <>
+              <span className="music-off-icon">♪</span>
+              <span>Musik OFF</span>
+            </>
+          )}
+        </button>
+      </header>
 
+      {/* Toast Notification */}
       {toast && <div className="toast">{toast}</div>}
 
-      {/* Screen 1: SETUP CUSTOMIZATION */}
+      {/* =========================================================
+          SCREEN 1: SETUP CUSTOMIZATION STUDIO
+         ========================================================= */}
       {page === 'setup' && (
-        <div className="config-panel w-[92%] md:w-full p-5 md:p-[30px]">
-          <h2>Siapkan Kado Spesial 🎁</h2>
+        <section className="config-panel">
+          <div className="config-glow-orb" />
+
+          <div className="panel-header">
+            <div className="panel-badge">✦ Luxury Birthday Studio</div>
+            <h2>Rancang Kejutan <span>Istimewa</span></h2>
+            <p className="panel-subtitle">
+              Personalisasi kartu ucapan eksklusif, kotak kado 3D interaktif, dan kue ulang tahun cokelat berlapis.
+            </p>
+          </div>
           
-          <div className="form-group">
-            <label>Kirim Kepada (Nama):</label>
-            <input 
-              type="text" 
-              value={to} 
-              onChange={(e) => setTo(e.target.value)} 
-              placeholder="Contoh: Sahabatku Budi"
-            />
+          <div className="form-grid-2">
+            <div className="form-group">
+              <label htmlFor="input-to">
+                <span>Kepada (Penerima)</span>
+              </label>
+              <input 
+                id="input-to"
+                type="text" 
+                value={to} 
+                onChange={(e) => setTo(e.target.value)} 
+                placeholder="Contoh: Sahabatku Budi"
+                maxLength={40}
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="input-from">
+                <span>Dari (Pengirim)</span>
+              </label>
+              <input 
+                id="input-from"
+                type="text" 
+                value={from} 
+                onChange={(e) => setFrom(e.target.value)} 
+                placeholder="Contoh: Teman Dekatmu"
+                maxLength={40}
+              />
+            </div>
           </div>
 
           <div className="form-group">
-            <label>Pesan Ucapan Selamat:</label>
+            <label>
+              <span>Pesan & Doa Terbaik</span>
+              <span className="label-meta">{msg.length} karakter</span>
+            </label>
+            
+            {/* Quick preset chips */}
+            <div className="preset-templates">
+              {MESSAGE_PRESETS.map((p, idx) => {
+                const isSelected = msg === p.msg;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={`preset-chip ${isSelected ? 'active' : ''}`}
+                    onClick={() => {
+                      setTo(p.to);
+                      setMsg(p.msg);
+                      audioEngine.playChime();
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+
             <textarea 
               value={msg} 
               onChange={(e) => setMsg(e.target.value)} 
-              placeholder="Tuliskan harapan dan doa terbaik..."
+              placeholder="Tuliskan doa dan harapan terindahmu..."
+              rows={4}
             />
           </div>
 
           <div className="form-group">
-            <label>Dari Pengirim (Nama):</label>
-            <input 
-              type="text" 
-              value={from} 
-              onChange={(e) => setFrom(e.target.value)} 
-              placeholder="Contoh: Teman Dekatmu"
-            />
-          </div>
+            <label>
+              <span>Warna Pita & Kotak Kado</span>
+              <span className="theme-name-pill">{activeThemeLabel}</span>
+            </label>
+            <div className="theme-selector">
+              {THEME_PRESETS.map((t, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className={`theme-swatch ${boxColor.toLowerCase() === t.color.toLowerCase() ? 'active' : ''}`}
+                  style={{ backgroundColor: t.color }}
+                  onClick={() => setBoxColor(t.color)}
+                  title={t.name}
+                  aria-label={t.name}
+                />
+              ))}
 
-          <div className="form-group">
-            <label>Warna Kotak Kado:</label>
-            <div className="flex items-center gap-4">
-              <input 
-                type="color" 
-                value={boxColor} 
-                onChange={(e) => setBoxColor(e.target.value)}
-                className="w-12 h-12 p-1 rounded cursor-pointer bg-transparent border border-white/20 hover:border-[#ffd700] transition-colors"
-              />
-              <span className="text-white/80 text-sm">Pilih warna sesukamu</span>
+              <label className="custom-color-wrap" title="Pilih warna kustom">
+                <input 
+                  type="color" 
+                  value={boxColor} 
+                  onChange={(e) => setBoxColor(e.target.value)}
+                  className="custom-color-input"
+                  aria-label="Pilih warna kustom"
+                />
+                <span className="custom-color-label">Kustom</span>
+              </label>
             </div>
           </div>
 
-          <button className="btn-primary" onClick={() => setPage('card')}>
-            Bungkus Kado 💝
+          <button 
+            type="button" 
+            className="btn-primary" 
+            onClick={() => {
+              audioEngine.playChime();
+              setPage('card');
+            }}
+          >
+            <span className="btn-shimmer" />
+            <span>Bungkus & Lihat Kejutan</span>
+            <span>🎁</span>
           </button>
-        </div>
+        </section>
       )}
 
-      {/* Screen 2: INTERACTIVE PRESENTATION */}
+      {/* =========================================================
+          SCREEN 2: INTERACTIVE PRESENTATION
+         ========================================================= */}
       {page === 'card' && (
-        <div className="scene-container">
+        <main className="scene-container">
           
-          {/* Closed State Presentation */}
+          {/* Closed State: 3D Gift Box */}
           {!giftOpen && (
             <div className="closed-gift-scene">
+              <div className="recipient-spotlight">
+                <span className="recipient-eyebrow">✦ Kejutan Ulang Tahun Spesial ✦</span>
+                <h1 className="recipient-heading">Untuk <span>{to || 'Kamu'}</span></h1>
+                {from && <p className="recipient-sub">Kiriman hangat dari <strong>{from}</strong></p>}
+              </div>
+
               <div 
                 className="gift-box-area"
                 onMouseMove={handleMouseMove}
-                onMouseLeave={handleMouseLeave}
+                onTouchMove={handleTouchMove}
+                onMouseLeave={handlePointerLeave}
+                onTouchEnd={handlePointerLeave}
+                onClick={handleOpenGift}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleOpenGift();
+                  }
+                }}
+                aria-label="Klik untuk membuka kotak kado ulang tahun"
               >
+                {/* Ambient spotlight & floor shadow */}
+                <div className="gift-aura-ring" />
+                <div className="box-pedestal-shadow" />
+
                 <div 
                   className={`gift-box-wrapper ${isOpening ? 'open' : 'closed'}`}
                   style={{ transform: `rotateX(${mouseRot.x}deg) rotateY(${mouseRot.y}deg)` }}
-                  onClick={handleOpenGift}
                 >
                   <div className="gift-box">
-                    {/* Cube faces */}
+                    <div className="box-inner-glow" />
                     <div className="box-face face-front">
-                      <div className="box-ribbon-v"></div>
+                      <div className="box-ribbon-v" />
                     </div>
                     <div className="box-face face-back">
-                      <div className="box-ribbon-v"></div>
+                      <div className="box-ribbon-v" />
                     </div>
                     <div className="box-face face-left">
-                      <div className="box-ribbon-v"></div>
+                      <div className="box-ribbon-v" />
                     </div>
                     <div className="box-face face-right">
-                      <div className="box-ribbon-v"></div>
+                      <div className="box-ribbon-v" />
                     </div>
-                    <div className="box-face face-bottom"></div>
+                    <div className="box-face face-bottom" />
                   </div>
 
-                  {/* Lid sitting slightly wider on top */}
+                  {/* Lid */}
                   <div className="gift-box-lid">
                     <div className="lid-face face-lid-top">
-                      <div className="lid-ribbon-h"></div>
-                      <div className="lid-ribbon-v"></div>
-                      {/* Gold Ribbon Bow Riblets */}
+                      <div className="lid-ribbon-h" />
+                      <div className="lid-ribbon-v" />
+                      
+                      {/* Ribbon Bow */}
                       <div className="ribbon-bow">
                         <div className="bow-loop-container">
-                          <div className="bow-loop loop-1"></div>
-                          <div className="bow-loop loop-2"></div>
-                          <div className="bow-loop loop-3"></div>
-                          <div className="bow-loop loop-4"></div>
-                          <div className="bow-loop loop-5"></div>
-                          <div className="bow-loop loop-6"></div>
-                          <div className="bow-loop loop-7"></div>
-                          <div className="bow-loop loop-8"></div>
-                          {/* Inner double loops */}
-                          <div className="bow-loop-small sloop-1"></div>
-                          <div className="bow-loop-small sloop-2"></div>
-                          <div className="bow-loop-small sloop-3"></div>
-                          <div className="bow-loop-small sloop-4"></div>
+                          <div className="bow-loop loop-1" />
+                          <div className="bow-loop loop-2" />
+                          <div className="bow-loop loop-3" />
+                          <div className="bow-loop loop-4" />
+                          <div className="bow-loop loop-5" />
+                          <div className="bow-loop loop-6" />
+                          <div className="bow-loop loop-7" />
+                          <div className="bow-loop loop-8" />
+                          <div className="bow-loop-small sloop-1" />
+                          <div className="bow-loop-small sloop-2" />
+                          <div className="bow-loop-small sloop-3" />
+                          <div className="bow-loop-small sloop-4" />
                         </div>
-                        <div className="bow-center"></div>
+                        <div className="bow-center" />
                       </div>
                     </div>
-                    <div className="lid-face face-lid-front">
-                      <div className="lid-side-ribbon"></div>
-                    </div>
-                    <div className="lid-face face-lid-back">
-                      <div className="lid-side-ribbon"></div>
-                    </div>
-                    <div className="lid-face face-lid-left">
-                      <div className="lid-side-ribbon"></div>
-                    </div>
-                    <div className="lid-face face-lid-right">
-                      <div className="lid-side-ribbon"></div>
-                    </div>
+                    <div className="lid-face face-lid-front"><div className="lid-side-ribbon" /></div>
+                    <div className="lid-face face-lid-back"><div className="lid-side-ribbon" /></div>
+                    <div className="lid-face face-lid-left"><div className="lid-side-ribbon" /></div>
+                    <div className="lid-face face-lid-right"><div className="lid-side-ribbon" /></div>
                   </div>
                 </div>
               </div>
-              <div className="hint-text text-base md:text-[20px] px-5 md:px-0">
-                🎁 Klik Kotak Kado untuk Membuka! ✨
-              </div>
+
+              <button 
+                type="button"
+                className="hint-badge" 
+                onClick={handleOpenGift}
+              >
+                <span>🎁</span>
+                <span>Ketuk Kotak Kado untuk Membuka</span>
+                <span>✨</span>
+              </button>
             </div>
           )}
 
-          {/* Open State Revealed Contents */}
+          {/* Open State: Cake & Greeting Card */}
           {giftOpen && (
-            <div className="revealed-content flex-col md:flex-row gap-[30px] md:gap-[50px] -mt-[10px] md:-mt-[30px]">
+            <div className="revealed-content">
               
-              {/* Double-Tier Chocolate Cake */}
-              <div className="cake-container max-w-[250px] md:max-w-[320px]">
+              {/* CSS + JS 2-Tier Chocolate Cake Stage */}
+              <div className="cake-container">
+                <div className="cake-stage-aura" />
+
                 <Cake 
                   candlesBlown={candlesBlown} 
-                  onCandleClick={handleCandleClick} 
+                  onCandleClick={handleCandleClick}
+                  smokePuffs={smokePuffs}
                 />
-                
-                {/* Smoke puffs from blown candles */}
-                {smokePuffs.map(puff => (
-                  <div 
-                    key={puff.id}
-                    className="smoke-puff" 
-                    style={{ left: puff.x, top: puff.y }}
-                  />
-                ))}
 
-                {/* State description text based on blown candle count */}
-                {(!candlesBlown[0] || !candlesBlown[1]) ? (
+                {/* Candles status indicator */}
+                {!candlesBlown.every(Boolean) ? (
                   <div className="candles-status">
-                    🕯️ Tiup Lilinnya! Klik pada apinya. ({candlesBlown.filter(Boolean).length}/2 ditiup)
+                    <div className="candle-dots" aria-hidden="true">
+                      {candlesBlown.map((blown, i) => (
+                        <span key={i} className={`candle-dot ${blown ? 'off' : 'lit'}`} />
+                      ))}
+                    </div>
+                    <span>Tiup lilin! Klik atau kipas apinya ({blownCount}/{candlesBlown.length})</span>
                   </div>
                 ) : (
-                  <div className="candles-status" style={{ borderColor: '#2be27b', color: '#2be27b' }}>
-                    🎉 Make a wish! Semoga harinya menyenangkan!
+                  <div className="candles-status success">
+                    <span>🎉 Make a wish! Semoga semua impianmu terkabul ✨</span>
                   </div>
                 )}
+
+                {/* Relight button */}
+                <div className="cake-action-wrap">
+                  <button 
+                    type="button" 
+                    className="btn-relight"
+                    onClick={handleRelight}
+                    title="Nyalakan lilin kue kembali"
+                  >
+                    <span>🔥</span>
+                    <span>Nyalakan Lilin Lagi</span>
+                  </button>
+                </div>
               </div>
 
-              {/* Greeting Card parchment layout */}
-              <div className="card-container max-w-full md:max-w-[420px]">
-                <div className={`greeting-card p-5 md:p-[30px] border-[6px] md:border-[8px] ${candlesBlown[0] && candlesBlown[1] ? 'expanded' : ''}`}>
-                  {/* Decorative corners */}
+              {/* Greeting Card (Editorial Luxury Cotton Parchment) */}
+              <div className="card-container">
+                <article className={`greeting-card ${candlesBlown.every(Boolean) ? 'expanded' : ''}`}>
+                  {/* Filigree decorative corners */}
                   <div className="card-corner corner-tl" />
                   <div className="card-corner corner-tr" />
                   <div className="card-corner corner-bl" />
                   <div className="card-corner corner-br" />
 
-                  <div className="card-header">Happy Birthday</div>
-                  <div className="card-to text-[32px] md:text-[38px]">Dear {to},</div>
-                  <div className="card-body text-[22px] md:text-[26px]">{msg}</div>
-                  <div className="card-from text-[28px] md:text-[32px]">
-                    <span>Penuh kasih sayang,</span>
+                  {/* Embossed Wax Seal */}
+                  <div className="wax-stamp" aria-hidden="true">
+                    <span>🎂</span>
+                  </div>
+
+                  <div className="card-header">
+                    <span className="card-ornament-line" />
+                    <span className="card-header-text">Happy Birthday</span>
+                    <span className="card-ornament-line" />
+                  </div>
+
+                  <div className="card-to">Dear {to},</div>
+                  <div className="card-body">{msg}</div>
+
+                  <div className="card-footer-divider" />
+
+                  <div className="card-from">
+                    <span>Dengan penuh kehangatan,</span>
                     {from}
                   </div>
-                </div>
+                </article>
               </div>
 
             </div>
           )}
 
-          {/* Controls to share or reset the greeting */}
-          <div className="scene-actions flex-col md:flex-row w-full px-5 md:px-0 gap-2.5 md:gap-[15px]">
+          {/* Bottom Floating Glass Action Dock */}
+          <footer className="scene-actions">
             {giftOpen && (
-              <button className="btn-secondary w-full md:w-auto" onClick={handleReset}>
-                🔄 Tutup Kado Lagi
+              <button 
+                type="button" 
+                className="btn-action btn-secondary" 
+                onClick={handleReset}
+              >
+                <span>🔄</span>
+                <span>Tutup Kado</span>
               </button>
             )}
 
-            <button className="btn-accent w-full md:w-auto" onClick={handleShare}>
-              🔗 Salin Link & Bagikan Card
+            <button 
+              type="button" 
+              className={`btn-action btn-secondary ${isMusicPlaying ? 'is-active-music' : ''}`} 
+              onClick={toggleMusic}
+            >
+              <span>{isMusicPlaying ? '🔇' : '🎵'}</span>
+              <span>{isMusicPlaying ? 'Musik ON' : 'Putar Musik'}</span>
             </button>
-          </div>
 
-        </div>
+            <button 
+              type="button" 
+              className="btn-action btn-secondary" 
+              onClick={() => {
+                audioEngine.playChime();
+                setPage('setup');
+              }}
+            >
+              <span>✏️</span>
+              <span>Edit Kartu</span>
+            </button>
+
+            <button 
+              type="button" 
+              className="btn-action btn-accent" 
+              onClick={handleShare}
+            >
+              <span>🔗</span>
+              <span>Salin Link</span>
+            </button>
+
+            <button 
+              type="button" 
+              className="btn-action btn-whatsapp" 
+              onClick={handleWhatsAppShare}
+            >
+              <span>📲</span>
+              <span>Kirim WA</span>
+            </button>
+          </footer>
+
+        </main>
       )}
     </div>
   );
