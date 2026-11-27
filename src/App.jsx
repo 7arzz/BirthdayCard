@@ -912,27 +912,56 @@ function App() {
   const [mouseRot, setMouseRot] = useState({ x: -12, y: 38 });
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
   const [userMuted, setUserMuted] = useState(false);
+  const shortUrlCache = useRef({ key: '', url: '' });
 
   // URL parameters decoding
   useEffect(() => {
     let hasParams = false;
 
+    // Check hash (#d=...) or search query (?d=...)
+    let encodedData = '';
     const hash = window.location.hash;
     if (hash.startsWith('#d=')) {
+      encodedData = hash.slice(3);
+    } else if (hash.length > 1 && !hash.includes('=')) {
+      encodedData = hash.slice(1);
+    }
+
+    if (!encodedData) {
+      const searchParams = new URLSearchParams(window.location.search);
+      if (searchParams.get('d')) encodedData = searchParams.get('d');
+    }
+
+    if (encodedData) {
       try {
-        const raw = atob(hash.slice(3));
+        let str = encodedData.replace(/-/g, '+').replace(/_/g, '/');
+        while (str.length % 4) str += '=';
+        const raw = atob(str);
         const decoded = new TextDecoder().decode(Uint8Array.from(raw, c => c.charCodeAt(0)));
         const parts = decoded.split('|');
         if (parts.length >= 3) {
           setTo(parts[0]);
           setFrom(parts[1]);
-          setMsg(parts.slice(2, -1).join('|'));
+
+          let rawMsg = parts.slice(2, -1).join('|');
+          if (rawMsg.startsWith('@')) {
+            const idx = parseInt(rawMsg.slice(1), 10);
+            if (!isNaN(idx) && MESSAGE_PRESETS[idx]) {
+              rawMsg = MESSAGE_PRESETS[idx].msg;
+            }
+          }
+          setMsg(rawMsg);
+
           let tc = parts[parts.length - 1];
-          if (tc === 'r' || tc === 'red') tc = '#d32f2f';
-          if (tc === 'b' || tc === 'blue') tc = '#1976d2';
-          if (tc === 'k' || tc === 'pink') tc = '#e91e63';
-          if (tc === 'p' || tc === 'purple') tc = '#7b1fa2';
-          if (!tc.startsWith('#')) tc = '#d32f2f';
+          const numIdx = parseInt(tc, 10);
+          if (!isNaN(numIdx) && tc.length === 1 && THEME_PRESETS[numIdx]) {
+            tc = THEME_PRESETS[numIdx].color;
+          } else if (tc === 'r' || tc === 'red') tc = '#d32f2f';
+          else if (tc === 'b' || tc === 'blue') tc = '#1976d2';
+          else if (tc === 'k' || tc === 'pink') tc = '#e91e63';
+          else if (tc === 'p' || tc === 'purple') tc = '#7b1fa2';
+          else if (!tc.startsWith('#')) tc = `#${tc}`;
+
           setBoxColor(tc);
           hasParams = true;
         }
@@ -1076,40 +1105,106 @@ function App() {
     setTimeout(() => setToast(''), 2500);
   };
 
-  // Build card share link
+  // Build ultra-compact raw share link
   const buildShareUrl = () => {
     const baseUrl = window.location.origin + window.location.pathname;
-    const payload = `${to}|${from}|${msg}|${boxColor}`;
-    const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(payload)));
+
+    // Check if message matches any template
+    const pIdx = MESSAGE_PRESETS.findIndex(p => p.msg.trim() === msg.trim());
+    const msgCode = pIdx >= 0 ? `@${pIdx}` : msg;
+
+    // Check if box color matches any theme preset
+    const cIdx = THEME_PRESETS.findIndex(t => t.color.toLowerCase() === boxColor.toLowerCase());
+    const colorCode = cIdx >= 0 ? `${cIdx}` : boxColor.replace(/^#/, '');
+
+    const payload = `${to}|${from}|${msgCode}|${colorCode}`;
+    const bytes = new TextEncoder().encode(payload);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    const encoded = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     return `${baseUrl}#d=${encoded}`;
   };
 
-  // Copy share link
-  const handleShare = async () => {
+  // Get shortest possible URL using multi-provider shortener APIs with instant fallback
+  const getShortLink = async () => {
     const longUrl = buildShareUrl();
-    setToast('⏳ Menyiapkan link kado...');
+    const cacheKey = `${to}|${from}|${msg}|${boxColor}`;
+    if (shortUrlCache.current.key === cacheKey && shortUrlCache.current.url) {
+      return shortUrlCache.current.url;
+    }
 
-    let shortUrl = longUrl;
+    let result = longUrl;
+
+    // Strategy 1: da.gd (CORS-enabled, clean ~19 characters)
     try {
-      const res = await fetch(`https://is.gd/create.php?format=json&url=${encodeURIComponent(longUrl)}`);
-      const data = await res.json();
-      if (data.shorturl) {
-        shortUrl = data.shorturl;
-      }
-    } catch {
-      try {
-        const res = await fetch(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(longUrl)}`);
-        const text = await res.text();
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 3200);
+      const res = await fetch(`https://da.gd/s?url=${encodeURIComponent(longUrl)}`, {
+        signal: ctrl.signal
+      });
+      clearTimeout(tid);
+      if (res.ok) {
+        const text = (await res.text()).trim();
         if (text.startsWith('http')) {
-          shortUrl = text.trim();
+          result = text;
+        }
+      }
+    } catch {}
+
+    // Strategy 2: spoo.me (CORS-enabled, clean ~21 characters)
+    if (result === longUrl) {
+      try {
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 3200);
+        const res = await fetch('https://spoo.me/', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Accept': 'application/json'
+          },
+          body: `url=${encodeURIComponent(longUrl)}`,
+          signal: ctrl.signal
+        });
+        clearTimeout(tid);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.short_url) {
+            result = data.short_url.replace(/^http:/, 'https:');
+          }
         }
       } catch {}
     }
 
+    // Strategy 3: clck.ru
+    if (result === longUrl) {
+      try {
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 3200);
+        const res = await fetch(`https://clck.ru/--?url=${encodeURIComponent(longUrl)}`, {
+          signal: ctrl.signal
+        });
+        clearTimeout(tid);
+        if (res.ok) {
+          const text = (await res.text()).trim();
+          if (text.startsWith('http')) {
+            result = text;
+          }
+        }
+      } catch {}
+    }
+
+    shortUrlCache.current = { key: cacheKey, url: result };
+    return result;
+  };
+
+  // Copy share link
+  const handleShare = async () => {
+    setToast('⏳ Menyiapkan link pendek...');
     try {
+      const shortUrl = await getShortLink();
       await navigator.clipboard.writeText(shortUrl);
       audioEngine.playChime();
-      setToast('✨ Link kado berhasil disalin ke clipboard!');
+      setToast('✨ Link pendek berhasil disalin ke clipboard!');
     } catch {
       setToast('Gagal menyalin link otomatis.');
     }
@@ -1117,9 +1212,10 @@ function App() {
   };
 
   // WhatsApp direct share
-  const handleWhatsAppShare = () => {
-    const shareUrl = buildShareUrl();
-    const text = `Halo ${to}! 🎁 Ada kado dan kartu ucapan spesial ulang tahun untukmu nih, yuk buka kadonya di sini:\n\n${shareUrl}`;
+  const handleWhatsAppShare = async () => {
+    setToast('⏳ Menyiapkan link pendek...');
+    const shortUrl = await getShortLink();
+    const text = `Halo ${to}! 🎁 Ada kado dan kartu ucapan spesial ulang tahun untukmu nih, yuk buka kadonya di sini:\n\n${shortUrl}`;
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
     window.open(waUrl, '_blank');
   };
